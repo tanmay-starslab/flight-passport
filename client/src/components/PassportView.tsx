@@ -1,12 +1,8 @@
-import { geoNaturalEarth1, geoPath } from 'd3-geo';
-import { feature } from 'topojson-client';
-import worldAtlas from 'world-atlas/countries-110m.json';
-import { DownloadSimple } from '@phosphor-icons/react';
+import { useState } from 'react';
+import { Export } from '@phosphor-icons/react';
 import { formatDuration, getAirport } from '@shared/airports';
 import type { AppSettings, FlightRecord, PassportStats } from '@shared/types';
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const WORLD_COUNTRIES = feature(worldAtlas as any, (worldAtlas as any).objects.countries) as any;
+import { ShareCardModal } from './ShareCardModal';
 
 interface PassportViewProps {
   flights: FlightRecord[];
@@ -37,194 +33,14 @@ export function PassportView({
   onYearFilterChange,
   darkMode,
 }: PassportViewProps) {
+  const [shareOpen, setShareOpen] = useState(false);
   const passenger = settings.passengerNames[0] || 'Traveler';
-  const confirmedFlights = flights.filter((f) => f.status !== 'cancelled');
   const daysInAir = (stats.totalDurationMinutes / 1440).toFixed(1);
   const domPct =
     stats.totalFlights > 0
       ? Math.round((stats.domesticFlights / stats.totalFlights) * 100)
       : 0;
   const maxAirlineKm = Math.max(1, ...stats.airlinesRanked.map((a) => a.km));
-
-  function handleExportPng() {
-    const W = 1080;
-    const H = 1350;
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const bg = '#F4F0E6';
-    const cardBg = '#FFFFFF';
-    const border = '#D9D3C7';
-    const ink = '#161614';
-    const muted = '#66625A';
-    const accent = '#C83E2B';
-
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
-
-    // Subtle double frame rule
-    ctx.strokeStyle = border;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(48, 48, W - 96, H - 96);
-
-    ctx.fillStyle = accent;
-    ctx.font = '600 18px "IBM Plex Mono", monospace';
-    ctx.fillText('FLIGHTPASSPORT RECORD', 90, 122);
-
-    ctx.fillStyle = ink;
-    ctx.font = '400 76px "Instrument Serif", Georgia, serif';
-    ctx.fillText(passenger, 90, 206, W - 180);
-
-    ctx.fillStyle = muted;
-    ctx.font = '400 24px "DM Sans", sans-serif';
-    const spanLabel =
-      yearFilter === 'all'
-        ? confirmedFlights.length > 0
-          ? `${formatMonthYear(confirmedFlights[0].date)} – ${formatMonthYear(
-              confirmedFlights[confirmedFlights.length - 1].date
-            )}`
-          : 'Lifetime Summary'
-        : `Year ${yearFilter}`;
-    ctx.fillText(spanLabel, 90, 248);
-
-    // Mini Atlas map
-    ctx.fillStyle = '#EAE5D9';
-    ctx.fillRect(90, 290, W - 180, 420);
-    ctx.strokeStyle = border;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(90, 290, W - 180, 420);
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(90, 290, W - 180, 420);
-    ctx.clip();
-
-    const lons: number[] = [];
-    const lats: number[] = [];
-    for (const f of confirmedFlights) {
-      const a = getAirport(f.origin);
-      const b = getAirport(f.destination);
-      if (a) {
-        lons.push(a.lon);
-        lats.push(a.lat);
-      }
-      if (b) {
-        lons.push(b.lon);
-        lats.push(b.lat);
-      }
-    }
-    const proj = geoNaturalEarth1();
-    if (lons.length > 0) {
-      const minLon = Math.min(...lons) - 10;
-      const maxLon = Math.max(...lons) + 10;
-      const minLat = Math.min(...lats) - 8;
-      const maxLat = Math.max(...lats) + 8;
-      proj.fitExtent(
-        [
-          [110, 310],
-          [W - 110, 690],
-        ],
-        {
-          type: 'MultiPoint',
-          coordinates: [
-            [minLon, minLat],
-            [maxLon, maxLat],
-          ],
-        }
-      );
-    } else {
-      proj.fitExtent(
-        [
-          [110, 310],
-          [W - 110, 690],
-        ],
-        WORLD_COUNTRIES
-      );
-    }
-
-    const path = geoPath(proj, ctx);
-    ctx.beginPath();
-    path(WORLD_COUNTRIES);
-    ctx.fillStyle = '#FAF8F4';
-    ctx.fill();
-    ctx.strokeStyle = '#CFC9BD';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    for (const f of confirmedFlights) {
-      const a = getAirport(f.origin);
-      const b = getAirport(f.destination);
-      if (!a || !b) continue;
-      ctx.beginPath();
-      path({
-        type: 'LineString',
-        coordinates: [
-          [a.lon, a.lat],
-          [b.lon, b.lat],
-        ],
-      });
-      ctx.strokeStyle = accent;
-      ctx.globalAlpha = 0.72;
-      ctx.lineWidth = 2.6;
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-    ctx.restore();
-
-    // Stats grid
-    ctx.fillStyle = cardBg;
-    ctx.fillRect(90, 748, W - 180, 360);
-    ctx.strokeStyle = border;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(90, 748, W - 180, 360);
-
-    const kpis = [
-      { label: 'KILOMETERS FLOWN', value: stats.totalKm.toLocaleString(), accent: true },
-      { label: 'MILES FLOWN', value: stats.totalMiles.toLocaleString() },
-      { label: 'TIME IN AIR', value: formatDuration(stats.totalDurationMinutes) },
-      { label: 'FLIGHTS / TRIPS', value: `${stats.totalFlights} / ${stats.totalTrips}` },
-      { label: 'AIRPORTS', value: String(stats.uniqueAirports) },
-      { label: 'COUNTRIES', value: String(stats.uniqueCountries) },
-    ];
-
-    kpis.forEach((k, idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const x = 136 + col * 440;
-      const y = 816 + row * 110;
-      ctx.fillStyle = muted;
-      ctx.font = '500 16px "IBM Plex Mono", monospace';
-      ctx.fillText(k.label, x, y);
-      ctx.fillStyle = k.accent ? accent : ink;
-      ctx.font = '600 44px "IBM Plex Mono", monospace';
-      ctx.fillText(k.value, x, y + 50);
-    });
-
-    ctx.fillStyle = muted;
-    ctx.font = '500 18px "IBM Plex Mono", monospace';
-    ctx.fillText(
-      `${stats.earthCircumnavigations.toFixed(2)}x around Earth  ·  ${stats.percentToMoon.toFixed(1)}% to the Moon`,
-      90,
-      1168
-    );
-
-    ctx.fillStyle = ink;
-    ctx.font = '400 22px "Instrument Serif", Georgia, serif';
-    ctx.fillText('FlightPassport', 90, 1252);
-
-    canvas.toBlob((blob) => {
-      if (!blob) return;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `flight-passport-${yearFilter}.png`;
-      a.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-    }, 'image/png');
-  }
 
   return (
     <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
@@ -237,14 +53,21 @@ export function PassportView({
           <h1 className="mt-1 font-display text-[3rem] leading-[1.02] text-[var(--ink)] sm:text-[3.75rem]">
             {passenger}
           </h1>
-          <p className="mt-1.5 text-[15px] text-[var(--ink-secondary)]">
-            Home hub{' '}
-            <span className="font-mono-data font-medium text-[var(--ink)]">
-              {settings.homeAirport || 'DEL'}
-            </span>{' '}
-            · Tracking since{' '}
-            <span className="whitespace-nowrap font-mono-data text-[var(--ink)]">
-              {settings.startDate}
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[15px] text-[var(--ink-secondary)]">
+            <span>
+              Home hub{' '}
+              <span className="font-mono-data font-medium text-[var(--ink)]">
+                {settings.homeAirport || 'DEL'}
+              </span>
+            </span>
+            <span className="text-[var(--border-strong)]" aria-hidden="true">
+              |
+            </span>
+            <span>
+              Tracking since{' '}
+              <span className="whitespace-nowrap font-mono-data text-[var(--ink)]">
+                {settings.startDate}
+              </span>
             </span>
           </p>
         </div>
@@ -278,9 +101,9 @@ export function PassportView({
             ))}
           </div>
 
-          <button type="button" onClick={handleExportPng} className="btn-primary">
-            <DownloadSimple size={16} />
-            Export PNG Card
+          <button type="button" onClick={() => setShareOpen(true)} className="btn-primary">
+            <Export size={16} />
+            Export &amp; Share Cards
           </button>
         </div>
       </div>
@@ -411,7 +234,7 @@ export function PassportView({
                 {stats.longestFlight.origin} → {stats.longestFlight.destination}
               </div>
               <div className="mt-0.5 text-[13px] text-[var(--ink-secondary)]">
-                {stats.longestFlight.distanceKm.toLocaleString()} km ·{' '}
+                {stats.longestFlight.distanceKm.toLocaleString()} km /{' '}
                 {formatDuration(stats.longestFlight.durationMinutes)}
               </div>
             </>
@@ -429,7 +252,7 @@ export function PassportView({
                 {stats.shortestFlight.origin} → {stats.shortestFlight.destination}
               </div>
               <div className="mt-0.5 text-[13px] text-[var(--ink-secondary)]">
-                {stats.shortestFlight.distanceKm.toLocaleString()} km ·{' '}
+                {stats.shortestFlight.distanceKm.toLocaleString()} km /{' '}
                 {formatDuration(stats.shortestFlight.durationMinutes)}
               </div>
             </>
@@ -461,7 +284,7 @@ export function PassportView({
           {stats.mostVisitedAirport ? (
             <>
               <div className="mt-1.5 font-mono-data text-[1.25rem] font-semibold text-[var(--ink)]">
-                {stats.mostVisitedAirport.airport.iata} · {stats.mostVisitedAirport.airport.city}
+                {stats.mostVisitedAirport.airport.iata} — {stats.mostVisitedAirport.airport.city}
               </div>
               <div className="mt-0.5 text-[13px] text-[var(--ink-secondary)]">
                 {stats.mostVisitedAirport.visits} departures &amp; arrivals
@@ -480,7 +303,7 @@ export function PassportView({
             Passport Stamps
           </h2>
           <span className="font-mono-data text-[13px] text-[var(--ink-muted)]">
-            {stats.airportsRanked.length} airports · {stats.uniqueCountries} countries
+            {stats.airportsRanked.length} airports / {stats.uniqueCountries} countries
           </span>
         </div>
 
@@ -509,7 +332,7 @@ export function PassportView({
                   }}
                 >
                   <div className="font-mono-data text-[10px] font-semibold tracking-[0.14em]">
-                    {entry.airport.countryCode} · ENTRY
+                    {entry.airport.countryCode} / ENTRY
                   </div>
                   <div className="my-0.5 font-mono-data text-[1.6rem] font-semibold leading-none tracking-tight">
                     {entry.airport.iata}
@@ -518,7 +341,7 @@ export function PassportView({
                     {entry.airport.city}
                   </div>
                   <div className="mt-1 font-mono-data text-[10px] opacity-80">
-                    {formatMonthYear(entry.firstDate)} · ×{entry.visits}
+                    {formatMonthYear(entry.firstDate)} | ×{entry.visits}
                   </div>
                 </div>
               </div>
@@ -546,7 +369,7 @@ export function PassportView({
                       <span className="font-medium text-[var(--ink)]">{airline.name}</span>
                     </div>
                     <span className="font-mono-data text-[13px] text-[var(--ink-secondary)]">
-                      {airline.count} {airline.count === 1 ? 'flight' : 'flights'} ·{' '}
+                      {airline.count} {airline.count === 1 ? 'flight' : 'flights'} |{' '}
                       {airline.km.toLocaleString()} km
                     </span>
                   </div>
@@ -595,6 +418,16 @@ export function PassportView({
           </div>
         </div>
       </div>
+
+      <ShareCardModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        flights={flights}
+        settings={settings}
+        stats={stats}
+        yearFilter={yearFilter}
+        defaultTheme={darkMode ? 'charcoal' : 'paper'}
+      />
     </div>
   );
 }

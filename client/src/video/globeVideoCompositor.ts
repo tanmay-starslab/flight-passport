@@ -152,7 +152,7 @@ export function drawVideoHudOverlay(
     ctx.font = `500 ${isPortrait ? 20 : 17}px "DM Sans", sans-serif`;
     ctx.fillStyle = textMuted;
     const cityLine = `${orig?.city ?? f.origin} to ${dest?.city ?? f.destination}`;
-    const line = config.showAirlines && airlineLabel ? `${cityLine} · ${airlineLabel}` : cityLine;
+    const line = config.showAirlines && airlineLabel ? `${cityLine}  |  ${airlineLabel}` : cityLine;
     ctx.fillText(line, innerX, cardY + 120, cardW - 56);
   }
 
@@ -223,7 +223,7 @@ export function drawVideoHudOverlay(
     ctx.textAlign = 'right';
     ctx.fillStyle = accent;
     ctx.fillText(
-      `${stats.earthCircumnavigations.toFixed(2)}× Earth  ·  ${stats.percentToMoon.toFixed(1)}% to Moon`,
+      `${stats.earthCircumnavigations.toFixed(2)}× Earth  |  ${stats.percentToMoon.toFixed(1)}% to Moon`,
       cardX + cardW - 36,
       cardY + 50
     );

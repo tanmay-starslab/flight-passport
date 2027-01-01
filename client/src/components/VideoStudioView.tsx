@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import {
   ArrowCounterClockwise,
+  Camera,
   CheckCircle,
   DeviceMobile,
   DownloadSimple,
@@ -739,6 +740,67 @@ export function VideoStudioView({
     }
   }
 
+  async function handleSaveStillFrame() {
+    const map = mapRef.current;
+    if (!map || exportState.active) return;
+    setPlaying(false);
+    try {
+      if (typeof document !== 'undefined' && document.fonts?.ready) {
+        await document.fonts.ready;
+      }
+      const width = config.aspectRatio === '9:16' ? 1080 : 1920;
+      const height = config.aspectRatio === '9:16' ? 1920 : 1080;
+      const stillCanvas = document.createElement('canvas');
+      stillCanvas.width = width;
+      stillCanvas.height = height;
+      const ctx = stillCanvas.getContext('2d');
+      if (!ctx) throw new Error('Could not create canvas context.');
+
+      const snap = syncFrameToTime(elapsed, config, true);
+      compositeGlobeVideoFrame(
+        ctx,
+        map.getCanvas(),
+        width,
+        height,
+        {
+          aspectRatio: config.aspectRatio,
+          theme: config.theme,
+          title: config.title,
+          subtitle: config.subtitle,
+          unitMode: config.unitMode,
+          showAirlines: config.showAirlines,
+        },
+        stats,
+        snap
+      );
+
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        stillCanvas.toBlob((b) => {
+          if (b) resolve(b);
+          else reject(new Error('Could not encode still PNG.'));
+        }, 'image/png');
+      });
+
+      const slug = `${(config.title || 'flight-passport')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')}-still-${config.aspectRatio.replace(':', 'x')}`;
+      triggerDownload(blob, `${slug}.png`);
+      setExportState({
+        active: false,
+        phase: 'done',
+        progress: 1,
+        label: `Saved ${width}×${height} 3D globe still PNG.`,
+      });
+    } catch (err) {
+      setExportState({
+        active: false,
+        phase: 'error',
+        progress: 0,
+        label: err instanceof Error ? err.message : 'Still export failed.',
+      });
+    }
+  }
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
       <div className="mb-6">
@@ -760,7 +822,7 @@ export function VideoStudioView({
                 : '16:9 Horizontal 3D Globe (1920×1080)'}
             </span>
             <span className="font-mono-data">
-              30 fps · ~{Math.round(totalDuration)}s · {filteredFlights.length} flights
+              30 fps | ~{Math.round(totalDuration)}s | {filteredFlights.length} flights
             </span>
           </div>
 
@@ -1017,6 +1079,16 @@ export function VideoStudioView({
               className="btn-secondary w-full !py-2.5"
             >
               Export Both (9:16 + 16:9)
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSaveStillFrame}
+              disabled={exportState.active}
+              className="btn-primary w-full !py-2.5"
+            >
+              <Camera size={16} />
+              Save Still Frame (PNG)
             </button>
 
             {exportState.active && (

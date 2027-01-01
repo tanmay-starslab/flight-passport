@@ -799,11 +799,11 @@ export function AccountsFlightsView({
                       </div>
                       <div className="font-mono-data text-[12px] text-[var(--ink-muted)]">
                         {acc.lastSyncedAt
-                          ? `Synced ${new Date(acc.lastSyncedAt).toLocaleDateString()} · ${
+                          ? `Synced ${new Date(acc.lastSyncedAt).toLocaleDateString()} | ${
                               acc.lastFlightCount ?? 0
                             } flights`
                           : 'Not synced yet'}
-                        {acc.imapHost ? ` · ${acc.imapHost}` : ''}
+                        {acc.imapHost ? ` | ${acc.imapHost}` : ''}
                       </div>
                     </div>
 
@@ -841,7 +841,7 @@ export function AccountsFlightsView({
                   {syncProgress.currentAccount ? ` — ${syncProgress.currentAccount}` : ''}
                 </span>
                 <span className="font-mono-data text-[var(--ink-secondary)]">
-                  {syncProgress.scannedMessages} emails · {syncProgress.scannedEvents} events ·{' '}
+                  {syncProgress.scannedMessages} emails | {syncProgress.scannedEvents} events |{' '}
                   {syncProgress.importedFlights} flights
                 </span>
               </div>
@@ -998,7 +998,7 @@ export function AccountsFlightsView({
                     {importing ? 'Reading uploaded files...' : 'Click or drag files here'}
                   </div>
                   <div className="mt-1 font-mono-data text-[12px] text-[var(--ink-muted)]">
-                    .pdf · .eml · .mbox · .ics · .csv · .json
+                    .pdf, .eml, .mbox, .ics, .csv, .json
                   </div>
                   <input
                     ref={fileInputRef}
@@ -1040,7 +1040,7 @@ export function AccountsFlightsView({
 
             {importSummary && (
               <div className="mt-4 border-t border-[var(--border)] pt-3 font-mono-data text-[13px] text-[var(--ok-ink)]">
-                {importSummary.imported} imported · {importSummary.duplicatesMerged} merged ·{' '}
+                {importSummary.imported} imported | {importSummary.duplicatesMerged} merged |{' '}
                 {importSummary.skippedCancelled} cancelled skipped
               </div>
             )}

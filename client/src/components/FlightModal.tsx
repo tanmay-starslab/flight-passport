@@ -253,7 +253,7 @@ export function FlightModal({
                 <strong className="font-medium text-[var(--ink)]">{preview.b.city}</strong>
               </span>
               <span className="font-mono-data text-[var(--ink)]">
-                {preview.km.toLocaleString()} km · {preview.miles.toLocaleString()} mi · est.{' '}
+                {preview.km.toLocaleString()} km | {preview.miles.toLocaleString()} mi | est.{' '}
                 {formatDuration(preview.estMinutes)}
               </span>
             </div>

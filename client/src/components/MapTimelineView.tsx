@@ -296,8 +296,8 @@ export function MapTimelineView({
         .setLngLat(feat.geometry.coordinates as [number, number])
         .setHTML(
           `<div style="font-size:13px;line-height:1.35">
-            <div style="font-family:'IBM Plex Mono',monospace;font-weight:600;color:#C83E2B">${props.iata} · ${props.city}</div>
-            <div style="opacity:0.8">${props.country} · ${props.visits} visit${props.visits > 1 ? 's' : ''}</div>
+            <div style="font-family:'IBM Plex Mono',monospace;font-weight:600;color:#C83E2B">${props.iata} — ${props.city}</div>
+            <div style="opacity:0.8">${props.country} | ${props.visits} visit${props.visits > 1 ? 's' : ''}</div>
             <div style="font-family:'IBM Plex Mono',monospace;font-size:11px;opacity:0.65">First: ${formatMonthYear(props.firstDate)}</div>
           </div>`
         )
@@ -806,7 +806,7 @@ export function MapTimelineView({
             <div className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-[92vw] rounded-md border border-[var(--border-strong)] bg-[var(--surface)]/95 px-4 py-2.5 shadow-sm backdrop-blur-sm">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono-data text-[12px]">
                 <span className="font-semibold text-[var(--accent)]">
-                  #{activeLegIndex + 1}/{confirmedFlights.length} · {formatMonthYear(activeFlight.date)}
+                  #{activeLegIndex + 1}/{confirmedFlights.length} | {formatMonthYear(activeFlight.date)}
                 </span>
                 <span className="text-[var(--ink-muted)]">
                   {activeFlight.distanceKm.toLocaleString()} km
@@ -825,8 +825,8 @@ export function MapTimelineView({
                 <div className="text-[12px] text-[var(--ink-muted)]">
                   {[activeAirline?.name || activeFlight.airlineName, activeFlight.flightNumber]
                     .filter(Boolean)
-                    .join(' · ')}
-                  {activeFlight.durationMinutes ? ` · ${formatDuration(activeFlight.durationMinutes)}` : ''}
+                    .join(' ')}
+                  {activeFlight.durationMinutes ? ` | ${formatDuration(activeFlight.durationMinutes)}` : ''}
                 </div>
               )}
             </div>
