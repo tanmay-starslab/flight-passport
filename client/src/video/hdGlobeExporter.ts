@@ -21,7 +21,14 @@ import {
   locateTimeInSchedule,
   type PlaybackSchedule,
 } from '@shared/pacing';
-import type { FlightRecord, GlobeMapStyle, PassportStats, VideoConfig } from '@shared/types';
+import type {
+  FlightRecord,
+  GlobeMapStyle,
+  PassportStats,
+  VideoCodecChoice,
+  VideoConfig,
+  VideoQualityPreset,
+} from '@shared/types';
 
 export interface CameraState {
   lon: number;
@@ -43,10 +50,53 @@ export interface ExportProgress {
 export interface ExportVideoResult {
   blob: Blob;
   format: 'mp4' | 'webm' | 'webm-fallback';
+  codec: VideoCodecChoice;
   fps: number;
   width: number;
   height: number;
-  encoder: 'webcodecs' | 'mediarecorder';
+  sizeBytes: number;
+  encoder: 'webcodecs-h264' | 'webcodecs-hevc' | 'ffmpeg-hevc' | 'mediarecorder';
+}
+
+export interface VideoExportProfile {
+  bitrate: number;
+  mbpsLabel: string;
+  label: string;
+}
+
+export function getVideoExportProfile(
+  fps: 30 | 60,
+  quality: VideoQualityPreset = 'standard',
+  codec: VideoCodecChoice = 'h264'
+): VideoExportProfile {
+  const table: Record<VideoCodecChoice, Record<VideoQualityPreset, Record<30 | 60, number>>> = {
+    h264: {
+      compact: { 60: 8_000_000, 30: 5_000_000 },
+      standard: { 60: 12_000_000, 30: 8_000_000 },
+      archival: { 60: 22_000_000, 30: 14_000_000 },
+    },
+    hevc: {
+      compact: { 60: 5_500_000, 30: 3_500_000 },
+      standard: { 60: 8_500_000, 30: 5_500_000 },
+      archival: { 60: 15_000_000, 30: 10_000_000 },
+    },
+  };
+  const bitrate = table[codec][quality][fps];
+  const mbps = bitrate / 1_000_000;
+  const mbpsLabel = Number.isInteger(mbps) ? `${mbps} Mbps` : `${mbps.toFixed(1)} Mbps`;
+  const label =
+    quality === 'compact' ? 'Compact' : quality === 'archival' ? 'Archival' : 'Standard';
+  return { bitrate, mbpsLabel, label };
+}
+
+export function estimateVideoSizeMb(
+  durationSec: number,
+  fps: 30 | 60,
+  quality: VideoQualityPreset = 'standard',
+  codec: VideoCodecChoice = 'h264'
+): number {
+  const { bitrate } = getVideoExportProfile(fps, quality, codec);
+  return Math.max(0.5, (bitrate * durationSec) / 8 / 1_000_000);
 }
 
 export interface SnapshotComputation {
@@ -536,22 +586,26 @@ async function waitForMapFrame(
   }
 }
 
-async function pickSupportedH264Config(
+async function pickSupportedVideoEncoderConfig(
   width: number,
   height: number,
-  fps: number
+  fps: 30 | 60,
+  bitrate: number,
+  codec: VideoCodecChoice
 ): Promise<VideoEncoderConfig | null> {
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
     return null;
   }
-  const codecs = ['avc1.640032', 'avc1.64002a', 'avc1.4d0032', 'avc1.4d002a'];
-  const bitrate = fps >= 60 ? 22_000_000 : 14_000_000;
+  const codecs =
+    codec === 'hevc'
+      ? ['hvc1.1.6.L150.B0', 'hvc1.1.6.L123.B0', 'hvc1.1.6.L120.B0', 'hev1.1.6.L150.B0']
+      : ['avc1.640032', 'avc1.64002a', 'avc1.4d0032', 'avc1.4d002a'];
   const hwModes: Array<HardwareAcceleration | undefined> = ['prefer-hardware', undefined];
 
   for (const hw of hwModes) {
-    for (const codec of codecs) {
+    for (const codecStr of codecs) {
       const cfg: VideoEncoderConfig = {
-        codec,
+        codec: codecStr,
         width,
         height,
         bitrate,
@@ -578,6 +632,7 @@ export interface HdExportOptions {
   stats: PassportStats;
   introSeconds: number;
   outroSeconds: number;
+  ffmpegAvailable?: boolean;
   onProgress?: (p: ExportProgress) => void;
   signal?: AbortSignal;
 }
@@ -586,11 +641,22 @@ export interface HdExportOptions {
  * Deterministic Full-HD 60 fps / 30 fps 3D Globe Video Exporter.
  * Uses WebCodecs VideoEncoder + mp4-muxer for lossless frame pacing (zero dropped frames,
  * native 1080x1920 or 1920x1080 satellite tiles, crisp supersampled plane & arcs).
- * Falls back cleanly to high-bitrate offscreen MediaRecorder -> FFmpeg CRF 15 CFR H.264.
+ * Supports H.264 (universal) and HEVC/H.265 (35-45% smaller) with Compact/Standard/Archival presets.
  */
 export async function exportHdGlobeVideo(opts: HdExportOptions): Promise<ExportVideoResult> {
-  const { config, filteredFlights, stats, introSeconds, outroSeconds, onProgress, signal } = opts;
+  const {
+    config,
+    filteredFlights,
+    stats,
+    introSeconds,
+    outroSeconds,
+    ffmpegAvailable = false,
+    onProgress,
+    signal,
+  } = opts;
   const fps: 30 | 60 = config.fps === 30 ? 30 : 60;
+  const requestedQuality: VideoQualityPreset = config.quality ?? 'standard';
+  const requestedCodec: VideoCodecChoice = config.codec ?? 'h264';
   const isPortrait = config.aspectRatio === '9:16';
 
   if (typeof document !== 'undefined' && document.fonts?.ready) {
@@ -670,14 +736,53 @@ export async function exportHdGlobeVideo(opts: HdExportOptions): Promise<ExportV
     compCtx.imageSmoothingEnabled = true;
     compCtx.imageSmoothingQuality = 'high';
 
-    const encoderCfg = await pickSupportedH264Config(width, height, fps);
+    const requestedProfile = getVideoExportProfile(fps, requestedQuality, requestedCodec);
+    let actualMuxCodec: 'avc' | 'hevc' = requestedCodec === 'hevc' ? 'hevc' : 'avc';
+    let encoderCfg: VideoEncoderConfig | null = null;
+    let needsFfmpegHevcTranscode = false;
 
-    // Primary path: deterministic frame-by-frame WebCodecs H.264 -> mp4-muxer
+    if (requestedCodec === 'hevc') {
+      encoderCfg = await pickSupportedVideoEncoderConfig(
+        width,
+        height,
+        fps,
+        requestedProfile.bitrate,
+        'hevc'
+      );
+      if (!encoderCfg) {
+        // Fall back to crisp H.264 master -> server-side libx265 (hvc1) if FFmpeg is ready
+        const masterProfile = getVideoExportProfile(
+          fps,
+          ffmpegAvailable ? 'archival' : requestedQuality,
+          'h264'
+        );
+        encoderCfg = await pickSupportedVideoEncoderConfig(
+          width,
+          height,
+          fps,
+          masterProfile.bitrate,
+          'h264'
+        );
+        actualMuxCodec = 'avc';
+        needsFfmpegHevcTranscode = Boolean(encoderCfg && ffmpegAvailable);
+      }
+    } else {
+      encoderCfg = await pickSupportedVideoEncoderConfig(
+        width,
+        height,
+        fps,
+        requestedProfile.bitrate,
+        'h264'
+      );
+      actualMuxCodec = 'avc';
+    }
+
+    // Primary path: deterministic frame-by-frame WebCodecs -> mp4-muxer
     if (encoderCfg) {
       const target = new ArrayBufferTarget();
       const muxer = new Muxer({
         target,
-        video: { codec: 'avc', width, height },
+        video: { codec: actualMuxCodec, width, height },
         fastStart: 'in-memory',
         firstTimestampBehavior: 'offset',
       });
@@ -772,8 +877,60 @@ export async function exportHdGlobeVideo(opts: HdExportOptions): Promise<ExportV
         encoder.close();
         muxer.finalize();
 
-        const blob = new Blob([target.buffer], { type: 'video/mp4' });
-        return { blob, format: 'mp4', fps, width, height, encoder: 'webcodecs' };
+        const masterBlob = new Blob([target.buffer], { type: 'video/mp4' });
+
+        if (needsFfmpegHevcTranscode) {
+          onProgress?.({
+            phase: 'transcoding',
+            progress: 0.96,
+            frameIndex: totalFrames,
+            totalFrames,
+            fps,
+            label: `Compressing to HEVC (H.265 ${requestedProfile.label}) via FFmpeg...`,
+          });
+          try {
+            const hevcBlob = await transcodeVideoToMp4(
+              masterBlob,
+              fps,
+              'hevc',
+              requestedQuality
+            );
+            return {
+              blob: hevcBlob,
+              format: 'mp4',
+              codec: 'hevc',
+              fps,
+              width,
+              height,
+              sizeBytes: hevcBlob.size,
+              encoder: 'ffmpeg-hevc',
+            };
+          } catch {
+            // Keep H.264 master cleanly if server transcode fails
+            return {
+              blob: masterBlob,
+              format: 'mp4',
+              codec: 'h264',
+              fps,
+              width,
+              height,
+              sizeBytes: masterBlob.size,
+              encoder: 'webcodecs-h264',
+            };
+          }
+        }
+
+        const outCodec: VideoCodecChoice = actualMuxCodec === 'hevc' ? 'hevc' : 'h264';
+        return {
+          blob: masterBlob,
+          format: 'mp4',
+          codec: outCodec,
+          fps,
+          width,
+          height,
+          sizeBytes: masterBlob.size,
+          encoder: outCodec === 'hevc' ? 'webcodecs-hevc' : 'webcodecs-h264',
+        };
       } catch (err) {
         try {
           if (encoder.state !== 'closed') encoder.close();
@@ -893,13 +1050,31 @@ export async function exportHdGlobeVideo(opts: HdExportOptions): Promise<ExportV
       frameIndex: totalFrames,
       totalFrames,
       fps,
-      label: `Encoding CRF 15 CFR ${fps} fps MP4 via FFmpeg...`,
+      label: `Encoding ${requestedCodec.toUpperCase()} ${requestedProfile.label} ${fps} fps MP4 via FFmpeg...`,
     });
     try {
-      const mp4 = await transcodeVideoToMp4(webmBlob, fps);
-      return { blob: mp4, format: 'mp4', fps, width, height, encoder: 'mediarecorder' };
+      const mp4 = await transcodeVideoToMp4(webmBlob, fps, requestedCodec, requestedQuality);
+      return {
+        blob: mp4,
+        format: 'mp4',
+        codec: requestedCodec,
+        fps,
+        width,
+        height,
+        sizeBytes: mp4.size,
+        encoder: requestedCodec === 'hevc' ? 'ffmpeg-hevc' : 'mediarecorder',
+      };
     } catch {
-      return { blob: webmBlob, format: 'webm-fallback', fps, width, height, encoder: 'mediarecorder' };
+      return {
+        blob: webmBlob,
+        format: 'webm-fallback',
+        codec: 'h264',
+        fps,
+        width,
+        height,
+        sizeBytes: webmBlob.size,
+        encoder: 'mediarecorder',
+      };
     }
   } finally {
     dispose();

@@ -152,13 +152,13 @@ Open **Accounts → Connect** inside the app to add as many sources as you like:
 
 | Export | Aspect | Resolution | Engine / Format |
 | :--- | :---: | :---: | :--- |
-| **Vertical Reel / Story** | `9:16` | `1080×1920` | H.264 High MP4 (`60 fps` / `30 fps`, WebCodecs + `mp4-muxer`) |
-| **Widescreen Recap** | `16:9` | `1920×1080` | H.264 High MP4 (`60 fps` / `30 fps`, FFmpeg CRF 15 CFR fallback) |
+| **Vertical Reel / Story** | `9:16` | `1080×1920` | MP4 `H.264` / `HEVC (H.265)` at `60` / `30 fps` (`Compact / Standard / Archival`) |
+| **Widescreen Recap** | `16:9` | `1920×1080` | MP4 `H.264` / `HEVC (H.265)` at `60` / `30 fps` (FFmpeg CFR fallback) |
 | **3D Globe Still Frame** | `9:16` / `16:9` | `1080×1920` / `1920×1080` | Native Retina PNG offscreen capture |
-| **Instagram Post Card** | `4:5` | `3240×4050` (`3×`) / `2160×2700` (`2×`) | PNG (`50m` Natural Earth coastlines) |
-| **Story / Status Card** | `9:16` | `3240×5760` (`3×`) / `2160×3840` (`2×`) | PNG (`50m` Natural Earth coastlines) |
-| **Passport Stamps Page** | `4:5` | `3240×4050` (`3×`) / `2160×2700` (`2×`) | PNG (up to 24 rubber-ink stamps) |
-| **Widescreen Spread Card** | `16:9` | `5760×3240` (`3×`) / `3840×2160` (`2×`) | PNG (2-column magazine layout) |
+| **Instagram Post Card** | `4:5` | `3240×4050` (`3×`) / `2160×2700` (`2×`) | `PNG` / `JPG` / `WebP` (`50m` Natural Earth coastlines) |
+| **Story / Status Card** | `9:16` | `3240×5760` (`3×`) / `2160×3840` (`2×`) | `PNG` / `JPG` / `WebP` (`50m` Natural Earth coastlines) |
+| **Passport Stamps Page** | `4:5` | `3240×4050` (`3×`) / `2160×2700` (`2×`) | `PNG` / `JPG` / `WebP` (up to 24 rubber-ink stamps) |
+| **Widescreen Spread Card** | `16:9` | `5760×3240` (`3×`) / `3840×2160` (`2×`) | `PNG` / `JPG` / `WebP` (2-column magazine layout) |
 
 </details>
 

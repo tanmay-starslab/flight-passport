@@ -19,6 +19,23 @@ export type ShareCardScale = 2 | 3;
 
 export const DEFAULT_SHARE_CARD_SCALE: ShareCardScale = 3;
 
+export type ShareCardImageFormat = 'png' | 'jpg' | 'webp';
+
+export interface ShareCardImageFormatSpec {
+  id: ShareCardImageFormat;
+  label: string;
+  hint: string;
+  mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+  ext: string;
+  quality?: number;
+}
+
+export const SHARE_CARD_IMAGE_FORMATS: ShareCardImageFormatSpec[] = [
+  { id: 'png', label: 'PNG', hint: 'Lossless', mimeType: 'image/png', ext: 'png' },
+  { id: 'jpg', label: 'JPG', hint: 'Social', mimeType: 'image/jpeg', ext: 'jpg', quality: 0.95 },
+  { id: 'webp', label: 'WebP', hint: 'Smallest', mimeType: 'image/webp', ext: 'webp', quality: 0.94 },
+];
+
 export interface ShareCardFormatSpec {
   id: ShareCardFormatId;
   label: string;
@@ -1373,21 +1390,28 @@ export function renderShareCard(canvas: HTMLCanvasElement, input: ShareCardInput
 
 export async function renderShareCardToBlob(
   input: ShareCardInput,
-  scale: ShareCardScale = DEFAULT_SHARE_CARD_SCALE
+  scale: ShareCardScale = DEFAULT_SHARE_CARD_SCALE,
+  imageFormat: ShareCardImageFormat = 'png'
 ): Promise<Blob> {
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     await document.fonts.ready;
   }
   const spec = SHARE_CARD_FORMATS.find((f) => f.id === input.format) ?? SHARE_CARD_FORMATS[0];
+  const imgSpec =
+    SHARE_CARD_IMAGE_FORMATS.find((f) => f.id === imageFormat) ?? SHARE_CARD_IMAGE_FORMATS[0];
   const canvas = document.createElement('canvas');
   canvas.width = spec.width * scale;
   canvas.height = spec.height * scale;
   renderShareCard(canvas, input);
 
   return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
-      else reject(new Error('Could not encode PNG share card.'));
-    }, 'image/png');
+    canvas.toBlob(
+      (blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error(`Could not encode ${imgSpec.label} share card.`));
+      },
+      imgSpec.mimeType,
+      imgSpec.quality
+    );
   });
 }

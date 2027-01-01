@@ -61,6 +61,34 @@ export function createVideoRouter(): Router {
 
     const fpsParam = Number(req.query.fps);
     const targetFps = fpsParam === 30 ? 30 : 60;
+    const codecParam = String(req.query.codec || 'h264').toLowerCase();
+    const targetCodec: 'h264' | 'hevc' = codecParam === 'hevc' ? 'hevc' : 'h264';
+    const qualityParam = String(req.query.quality || 'standard').toLowerCase();
+    const targetQuality: 'compact' | 'standard' | 'archival' =
+      qualityParam === 'compact' || qualityParam === 'archival' ? qualityParam : 'standard';
+
+    const codecArgs =
+      targetCodec === 'hevc'
+        ? [
+            '-c:v',
+            'libx265',
+            '-tag:v',
+            'hvc1',
+            '-crf',
+            targetQuality === 'compact' ? '24' : targetQuality === 'archival' ? '18' : '21',
+            '-x265-params',
+            'log-level=error',
+          ]
+        : [
+            '-c:v',
+            'libx264',
+            '-profile:v',
+            'high',
+            '-level',
+            '4.2',
+            '-crf',
+            targetQuality === 'compact' ? '21' : targetQuality === 'archival' ? '15' : '18',
+          ];
 
     try {
       await new Promise<void>((resolve, reject) => {
@@ -72,18 +100,11 @@ export function createVideoRouter(): Router {
           'cfr',
           '-r',
           String(targetFps),
-          '-c:v',
-          'libx264',
-          '-profile:v',
-          'high',
-          '-level',
-          '4.2',
+          ...codecArgs,
           '-pix_fmt',
           'yuv420p',
           '-preset',
           'medium',
-          '-crf',
-          '15',
           '-movflags',
           '+faststart',
           '-an',

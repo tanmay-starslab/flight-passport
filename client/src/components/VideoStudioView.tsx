@@ -19,7 +19,9 @@ import {
   attachVideoGlobeLayers,
   captureHdGlobeStillPng,
   computeVideoSnapshotAt,
+  estimateVideoSizeMb,
   exportHdGlobeVideo,
+  getVideoExportProfile,
   type CameraState,
 } from '../video/hdGlobeExporter';
 import { DEFAULT_BASE_PACE_SECONDS, buildPlaybackSchedule } from '@shared/pacing';
@@ -29,7 +31,9 @@ import type {
   FlightRecord,
   GlobeMapStyle,
   OAuthStatus,
+  VideoCodecChoice,
   VideoConfig,
+  VideoQualityPreset,
 } from '@shared/types';
 
 const INTRO_SECONDS = 1.6;
@@ -73,6 +77,8 @@ export function VideoStudioView({
     showLabels: true,
     showAirlines: true,
     fps: 60,
+    quality: 'standard',
+    codec: 'h264',
   });
 
   const filteredFlights = useMemo(
@@ -290,6 +296,7 @@ export function VideoStudioView({
         stats,
         introSeconds: INTRO_SECONDS,
         outroSeconds: OUTRO_SECONDS,
+        ffmpegAvailable: oauthStatus.ffmpegAvailable,
         signal: controller.signal,
         onProgress: (p) => {
           setExportState({
@@ -301,11 +308,12 @@ export function VideoStudioView({
         },
       });
 
+      const qual = targetCfg.quality ?? 'standard';
       const slug = `${(targetCfg.title || 'flight-passport')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')}-3d-${targetCfg.aspectRatio.replace(':', 'x')}-${
         result.fps
-      }fps`;
+      }fps-${result.codec}-${qual}`;
       const ext = result.format === 'mp4' ? 'mp4' : 'webm';
       triggerDownload(result.blob, `${slug}.${ext}`);
       return result;
@@ -318,18 +326,20 @@ export function VideoStudioView({
     if (filteredFlights.length === 0 || exportState.active) return;
     setPlaying(false);
     const fps = config.fps === 30 ? 30 : 60;
+    const quality: VideoQualityPreset = config.quality ?? 'standard';
+    const codec: VideoCodecChoice = config.codec ?? 'h264';
     try {
-      const res = await runHdExport({ ...config, fps });
+      const res = await runHdExport({ ...config, fps, quality, codec });
+      const sizeMb = (res.sizeBytes / 1_000_000).toFixed(1);
+      const codecLabel = res.codec === 'hevc' ? 'HEVC H.265' : 'H.264';
       setExportState({
         active: false,
         phase: 'done',
         progress: 1,
         label:
           res.format === 'mp4'
-            ? `Saved ${res.width}×${res.height} at ${res.fps} fps MP4 (${
-                res.encoder === 'webcodecs' ? 'WebCodecs H.264' : 'FFmpeg CRF 15'
-              }).`
-            : `Saved ${res.width}×${res.height} at ${res.fps} fps WebM.`,
+            ? `Saved ${res.width}×${res.height} | ${res.fps} fps | ${codecLabel} | ${sizeMb} MB MP4.`
+            : `Saved ${res.width}×${res.height} | ${res.fps} fps | ${sizeMb} MB WebM.`,
       });
     } catch (err) {
       setExportState({
@@ -345,14 +355,16 @@ export function VideoStudioView({
     if (filteredFlights.length === 0 || exportState.active) return;
     setPlaying(false);
     const fps = config.fps === 30 ? 30 : 60;
+    const quality: VideoQualityPreset = config.quality ?? 'standard';
+    const codec: VideoCodecChoice = config.codec ?? 'h264';
     try {
-      await runHdExport({ ...config, fps, aspectRatio: '9:16' }, '[1/2] ');
-      await runHdExport({ ...config, fps, aspectRatio: '16:9' }, '[2/2] ');
+      await runHdExport({ ...config, fps, quality, codec, aspectRatio: '9:16' }, '[1/2] ');
+      await runHdExport({ ...config, fps, quality, codec, aspectRatio: '16:9' }, '[2/2] ');
       setExportState({
         active: false,
         phase: 'done',
         progress: 1,
-        label: `Exported both 9:16 and 16:9 Full-HD ${fps} fps 3D globe videos.`,
+        label: `Exported both 9:16 and 16:9 (${fps} fps | ${codec.toUpperCase()} | ${quality}) videos.`,
       });
     } catch (err) {
       setExportState({
@@ -405,6 +417,10 @@ export function VideoStudioView({
   }
 
   const targetFps: 30 | 60 = config.fps === 30 ? 30 : 60;
+  const targetQuality: VideoQualityPreset = config.quality ?? 'standard';
+  const targetCodec: VideoCodecChoice = config.codec ?? 'h264';
+  const activeProfile = getVideoExportProfile(targetFps, targetQuality, targetCodec);
+  const estMb = estimateVideoSizeMb(totalDuration, targetFps, targetQuality, targetCodec);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
@@ -569,6 +585,55 @@ export function VideoStudioView({
               </div>
             </div>
 
+            <div>
+              <label className="mb-2 block text-[13px] font-medium text-[var(--ink-secondary)]">
+                Video Codec
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfig((c) => ({ ...c, codec: 'h264' }))}
+                  className={targetCodec === 'h264' ? 'btn-primary !text-[13px]' : 'btn-secondary !text-[13px]'}
+                >
+                  H.264 (Universal)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfig((c) => ({ ...c, codec: 'hevc' }))}
+                  className={targetCodec === 'hevc' ? 'btn-primary !text-[13px]' : 'btn-secondary !text-[13px]'}
+                >
+                  HEVC (Smaller)
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-2 flex items-baseline justify-between gap-2 text-[13px]">
+                <label className="font-medium text-[var(--ink-secondary)]">
+                  Quality / File Size
+                </label>
+                <span className="font-mono-data text-[11px] text-[var(--ink-muted)]">
+                  {activeProfile.mbpsLabel} | ~{estMb < 10 ? estMb.toFixed(1) : Math.round(estMb)} MB est.
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(['compact', 'standard', 'archival'] as VideoQualityPreset[]).map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => setConfig((c) => ({ ...c, quality: q }))}
+                    className={
+                      targetQuality === q
+                        ? 'btn-primary !px-2 !text-[12.5px] capitalize'
+                        : 'btn-secondary !px-2 !text-[12.5px] capitalize'
+                    }
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1.5 block text-[13px] font-medium text-[var(--ink-secondary)]">
@@ -697,7 +762,7 @@ export function VideoStudioView({
               <DownloadSimple size={16} />
               {exportState.active
                 ? 'Rendering Full HD...'
-                : `Export 3D ${oauthStatus.ffmpegAvailable || typeof VideoEncoder !== 'undefined' ? 'MP4' : 'WebM'} (${config.aspectRatio} | ${targetFps} fps)`}
+                : `Export 3D ${oauthStatus.ffmpegAvailable || typeof VideoEncoder !== 'undefined' ? 'MP4' : 'WebM'} (${targetCodec.toUpperCase()} | ${activeProfile.label})`}
             </button>
 
             <button

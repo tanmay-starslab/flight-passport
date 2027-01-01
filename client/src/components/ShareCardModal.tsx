@@ -9,9 +9,11 @@ import {
 import {
   DEFAULT_SHARE_CARD_SCALE,
   SHARE_CARD_FORMATS,
+  SHARE_CARD_IMAGE_FORMATS,
   renderShareCard,
   renderShareCardToBlob,
   type ShareCardFormatId,
+  type ShareCardImageFormat,
   type ShareCardScale,
   type ShareCardTheme,
 } from '../passport/shareCardRenderer';
@@ -50,6 +52,7 @@ export function ShareCardModal({
   const [format, setFormat] = useState<ShareCardFormatId>('instagram_post');
   const [theme, setTheme] = useState<ShareCardTheme>(defaultTheme);
   const [scale, setScale] = useState<ShareCardScale>(DEFAULT_SHARE_CARD_SCALE);
+  const [imageFormat, setImageFormat] = useState<ShareCardImageFormat>('png');
   const [fontsLoadedTick, setFontsLoadedTick] = useState(0);
   const [busy, setBusy] = useState<'idle' | 'single' | 'pack' | 'copy'>('idle');
   const [feedback, setFeedback] = useState<string>('');
@@ -94,11 +97,18 @@ export function ShareCardModal({
 
   if (!open) return null;
 
+  const activeImgSpec =
+    SHARE_CARD_IMAGE_FORMATS.find((f) => f.id === imageFormat) ?? SHARE_CARD_IMAGE_FORMATS[0];
   const exportW = activeSpec.width * scale;
   const exportH = activeSpec.height * scale;
   const baseName = `${(settings.passengerNames[0] || 'flight-passport')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')}-${yearFilter}-${theme}`;
+
+  function formatBytes(bytes: number): string {
+    if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(2)} MB`;
+    return `${Math.round(bytes / 1000)} KB`;
+  }
 
   async function handleDownloadSingle() {
     setBusy('single');
@@ -113,12 +123,15 @@ export function ShareCardModal({
           stats,
           yearFilter,
         },
-        scale
+        scale,
+        imageFormat
       );
-      downloadBlob(blob, `${baseName}-${activeSpec.filenameSlug}-${scale}x.png`);
-      setFeedback(`Saved ${activeSpec.label} (${exportW}×${exportH} PNG).`);
+      downloadBlob(blob, `${baseName}-${activeSpec.filenameSlug}-${scale}x.${activeImgSpec.ext}`);
+      setFeedback(
+        `Saved ${activeSpec.label} (${exportW}×${exportH} ${activeImgSpec.label.toUpperCase()} | ${formatBytes(blob.size)}).`
+      );
     } catch {
-      setFeedback('Could not generate PNG image.');
+      setFeedback(`Could not generate ${activeImgSpec.label} image.`);
     } finally {
       setBusy('idle');
     }
@@ -126,7 +139,7 @@ export function ShareCardModal({
 
   async function handleCopyImage() {
     if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
-      setFeedback('Clipboard image copy is not supported in this browser — use Download PNG.');
+      setFeedback('Clipboard image copy is not supported in this browser — use Download.');
       return;
     }
     setBusy('copy');
@@ -141,12 +154,13 @@ export function ShareCardModal({
           stats,
           yearFilter,
         },
-        scale
+        scale,
+        'png'
       );
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       setFeedback(`Copied ${exportW}×${exportH} PNG to clipboard.`);
     } catch {
-      setFeedback('Clipboard copy blocked — click Download PNG instead.');
+      setFeedback('Clipboard copy blocked — click Download instead.');
     } finally {
       setBusy('idle');
     }
@@ -156,6 +170,7 @@ export function ShareCardModal({
     setBusy('pack');
     setFeedback('');
     try {
+      let totalBytes = 0;
       for (const spec of SHARE_CARD_FORMATS) {
         const blob = await renderShareCardToBlob(
           {
@@ -166,12 +181,16 @@ export function ShareCardModal({
             stats,
             yearFilter,
           },
-          scale
+          scale,
+          imageFormat
         );
-        downloadBlob(blob, `${baseName}-${spec.filenameSlug}-${scale}x.png`);
+        totalBytes += blob.size;
+        downloadBlob(blob, `${baseName}-${spec.filenameSlug}-${scale}x.${activeImgSpec.ext}`);
         await new Promise((r) => window.setTimeout(r, 180));
       }
-      setFeedback(`Downloaded all 4 high-resolution (${scale}×) PNG cards.`);
+      setFeedback(
+        `Downloaded all 4 (${scale}× ${activeImgSpec.label.toUpperCase()} | ${formatBytes(totalBytes)} total).`
+      );
     } catch {
       setFeedback('Could not export all cards.');
     } finally {
@@ -223,7 +242,7 @@ export function ShareCardModal({
               }}
             />
             <div className="mt-3 font-mono-data text-[12px] text-[var(--ink-muted)]">
-              {activeSpec.label} | {exportW}×{exportH} PNG |{' '}
+              {activeSpec.label} | {exportW}×{exportH} {activeImgSpec.label.toUpperCase()} |{' '}
               {theme === 'paper' ? 'Editorial Paper' : 'Matte Charcoal'}
             </div>
           </div>
@@ -337,10 +356,45 @@ export function ShareCardModal({
                 </div>
               </div>
 
+              <div>
+                <div className="mb-2.5 text-[12px] font-medium uppercase tracking-[0.08em] text-[var(--ink-muted)]">
+                  File Format
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {SHARE_CARD_IMAGE_FORMATS.map((fmt) => {
+                    const active = fmt.id === imageFormat;
+                    return (
+                      <button
+                        key={fmt.id}
+                        type="button"
+                        onClick={() => {
+                          setImageFormat(fmt.id);
+                          setFeedback('');
+                        }}
+                        className={`rounded-md border px-2.5 py-2 text-center transition-colors ${
+                          active
+                            ? 'border-[var(--ink)] bg-[var(--ink)] text-[var(--bg)]'
+                            : 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-2)]'
+                        }`}
+                      >
+                        <div className="text-[13px] font-medium">{fmt.label}</div>
+                        <div
+                          className={`font-mono-data text-[10px] ${
+                            active ? 'opacity-80' : 'text-[var(--ink-muted)]'
+                          }`}
+                        >
+                          {fmt.hint}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
-                Each export renders razor-sharp vector typography, 50m Natural Earth coastlines,
-                great-circle arcs, airline bars, flight records, and rubber-ink passport stamps
-                sized cleanly for Instagram and WhatsApp.
+                Tip: pick <strong>JPG</strong> for WhatsApp/Instagram photos (small &amp; universal),{' '}
+                <strong>WebP</strong> for smallest web files, or <strong>PNG</strong> for lossless
+                print quality.
               </div>
             </div>
 
@@ -353,8 +407,8 @@ export function ShareCardModal({
               >
                 <DownloadSimple size={16} />
                 {busy === 'single'
-                  ? 'Rendering PNG...'
-                  : `Download ${activeSpec.label} PNG`}
+                  ? `Rendering ${activeImgSpec.label.toUpperCase()}...`
+                  : `Download ${activeSpec.label} ${activeImgSpec.label.toUpperCase()}`}
               </button>
 
               <div className="grid grid-cols-2 gap-2.5">

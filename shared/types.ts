@@ -216,6 +216,10 @@ export interface PassportStats {
 
 export type GlobeMapStyle = 'satellite' | 'voyager' | 'vector' | 'night';
 
+export type VideoQualityPreset = 'compact' | 'standard' | 'archival';
+
+export type VideoCodecChoice = 'h264' | 'hevc';
+
 export interface VideoConfig {
   aspectRatio: '9:16' | '16:9';
   theme: GlobeMapStyle;
@@ -227,6 +231,8 @@ export interface VideoConfig {
   showLabels: boolean;
   showAirlines: boolean;
   fps?: 30 | 60;
+  quality?: VideoQualityPreset;
+  codec?: VideoCodecChoice;
 }
 
 export interface FlightsApiResponse {
