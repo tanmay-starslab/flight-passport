@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 264" width="1100" height="264" role="img" aria-label="FlightPassport Automated Ingestion Pipeline">
+  <defs>
+    <style>
+      .serif { font-family: 'Instrument Serif', Georgia, serif; }
+      .sans { font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif; }
+      .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .flow-line {
+        stroke-dasharray: 6 6;
+        animation: dashMove 2.4s linear infinite;
+      }
+      @keyframes dashMove {
+        to { stroke-dashoffset: -24; }
+      }
+    </style>
+    <path id="in-1" d="M 278 62 L 348 62 L 348 134 L 406 134"/>
+    <path id="in-2" d="M 278 110 L 330 110 L 330 134 L 406 134"/>
+    <path id="in-3" d="M 278 158 L 330 158 L 330 134 L 406 134"/>
+    <path id="in-4" d="M 278 206 L 348 206 L 348 134 L 406 134"/>
+    <path id="out-1" d="M 694 134 L 748 134 L 748 72 L 822 72"/>
+    <path id="out-2" d="M 694 134 L 822 134"/>
+    <path id="out-3" d="M 694 134 L 748 134 L 748 196 L 822 196"/>
+  </defs>
+
+  <rect width="1100" height="264" fill="#F4EFE4"/>
+  <rect x="12" y="12" width="1076" height="240" fill="none" stroke="#CFC7B7" stroke-width="1.2"/>
+
+  <!-- Column Headers -->
+  <text x="34" y="34" class="mono" font-size="10.5" font-weight="600" letter-spacing="1.4" fill="#706A5E">1. CONNECT SOURCES</text>
+  <text x="550" y="34" text-anchor="middle" class="mono" font-size="10.5" font-weight="600" letter-spacing="1.4" fill="#C83E2B">2. PARSE &amp; DEDUPLICATE</text>
+  <text x="822" y="34" class="mono" font-size="10.5" font-weight="600" letter-spacing="1.4" fill="#706A5E">3. EXPLORE &amp; EXPORT</text>
+
+  <!-- Animated Connecting Rails -->
+  <g fill="none" stroke="#BFB6A5" stroke-width="1.6" class="flow-line">
+    <use href="#in-1"/>
+    <use href="#in-2"/>
+    <use href="#in-3"/>
+    <use href="#in-4"/>
+    <use href="#out-1"/>
+    <use href="#out-2"/>
+    <use href="#out-3"/>
+  </g>
+
+  <!-- Input Source Boxes -->
+  <g transform="translate(34, 46)">
+    <rect width="244" height="32" rx="3" fill="#FFFFFF" stroke="#CFC7B7" stroke-width="1.1"/>
+    <text x="14" y="20" class="sans" font-size="12.5" font-weight="600" fill="#161614">Email IMAP &amp; Gmail OAuth</text>
+  </g>
+  <g transform="translate(34, 94)">
+    <rect width="244" height="32" rx="3" fill="#FFFFFF" stroke="#CFC7B7" stroke-width="1.1"/>
+    <text x="14" y="20" class="sans" font-size="12.5" font-weight="600" fill="#161614">Calendar (.ics / webcal / GCal)</text>
+  </g>
+  <g transform="translate(34, 142)">
+    <rect width="244" height="32" rx="3" fill="#FFFFFF" stroke="#CFC7B7" stroke-width="1.1"/>
+    <text x="14" y="20" class="sans" font-size="12.5" font-weight="600" fill="#161614">Google Maps Timeline GPS</text>
+  </g>
+  <g transform="translate(34, 190)">
+    <rect width="244" height="32" rx="3" fill="#FFFFFF" stroke="#CFC7B7" stroke-width="1.1"/>
+    <text x="14" y="20" class="sans" font-size="12.5" font-weight="600" fill="#161614">PDF / EML / MBOX / CSV / Paste</text>
+  </g>
+
+  <!-- Center Engine Box -->
+  <g transform="translate(406, 70)">
+    <rect width="288" height="128" rx="4" fill="#161614"/>
+    <rect x="6" y="6" width="276" height="116" rx="2" fill="none" stroke="#3E3E37" stroke-width="1"/>
+    <text x="144" y="34" text-anchor="middle" class="mono" font-size="10.5" font-weight="600" letter-spacing="1.4" fill="#F05A3E">LOCAL-FIRST ENGINE</text>
+    <text x="144" y="62" text-anchor="middle" class="serif" font-size="28" fill="#F5F2EC">Parser &amp; Dedup Core</text>
+    <line x1="28" y1="74" x2="260" y2="74" stroke="#3A3A33" stroke-width="1"/>
+    <text x="144" y="95" text-anchor="middle" class="mono" font-size="10.5" fill="#D4D0C6">408 Airports  |  86 Airlines</text>
+    <text x="144" y="112" text-anchor="middle" class="mono" font-size="10" fill="#ABA69B">PNR Merge / Cancel Filter / GPS Check</text>
+  </g>
+
+  <!-- Output Boxes -->
+  <g transform="translate(822, 48)">
+    <rect width="244" height="48" rx="3" fill="#FFFFFF" stroke="#CFC7B7" stroke-width="1.1"/>
+    <rect x="0" y="0" width="5" height="48" fill="#161614"/>
+    <text x="16" y="21" class="sans" font-size="13" font-weight="600" fill="#161614">3D Globe &amp; Timeline</text>
+    <text x="16" y="38" class="mono" font-size="10" fill="#706A5E">MapLibre v6 / 4 Basemaps</text>
+  </g>
+  <g transform="translate(822, 110)">
+    <rect width="244" height="48" rx="3" fill="#FFFFFF" stroke="#CFC7B7" stroke-width="1.1"/>
+    <rect x="0" y="0" width="5" height="48" fill="#C83E2B"/>
+    <text x="16" y="21" class="sans" font-size="13" font-weight="600" fill="#161614">3× Ultra HD Share Cards</text>
+    <text x="16" y="38" class="mono" font-size="10" fill="#706A5E">4:5 / 9:16 / Stamps / 16:9</text>
+  </g>
+  <g transform="translate(822, 172)">
+    <rect width="244" height="48" rx="3" fill="#FFFFFF" stroke="#CFC7B7" stroke-width="1.1"/>
+    <rect x="0" y="0" width="5" height="48" fill="#1F6040"/>
+    <text x="16" y="21" class="sans" font-size="13" font-weight="600" fill="#161614">60 fps Full-HD Video</text>
+    <text x="16" y="38" class="mono" font-size="10" fill="#706A5E">WebCodecs H.264 / Still PNG</text>
+  </g>
+
+  <!-- Animated Data Packets -->
+  <circle r="4.2" fill="#C83E2B">
+    <animateMotion dur="3.4s" repeatCount="indefinite" begin="0s"><mpath href="#in-1"/></animateMotion>
+  </circle>
+  <circle r="4.2" fill="#161614">
+    <animateMotion dur="3.4s" repeatCount="indefinite" begin="0.8s"><mpath href="#in-2"/></animateMotion>
+  </circle>
+  <circle r="4.2" fill="#1F6040">
+    <animateMotion dur="3.4s" repeatCount="indefinite" begin="1.6s"><mpath href="#in-3"/></animateMotion>
+  </circle>
+  <circle r="4.2" fill="#C83E2B">
+    <animateMotion dur="3.4s" repeatCount="indefinite" begin="2.4s"><mpath href="#in-4"/></animateMotion>
+  </circle>
+  <circle r="4.2" fill="#161614">
+    <animateMotion dur="2.6s" repeatCount="indefinite" begin="0.3s"><mpath href="#out-1"/></animateMotion>
+  </circle>
+  <circle r="4.2" fill="#C83E2B">
+    <animateMotion dur="2.6s" repeatCount="indefinite" begin="1.0s"><mpath href="#out-2"/></animateMotion>
+  </circle>
+  <circle r="4.2" fill="#1F6040">
+    <animateMotion dur="2.6s" repeatCount="indefinite" begin="1.7s"><mpath href="#out-3"/></animateMotion>
+  </circle>
+
+  <text x="550" y="238" text-anchor="middle" class="mono" font-size="10" fill="#706A5E">STORED LOCALLY IN /data/store.json  |  ZERO THIRD-PARTY TRACKING</text>
+</svg>

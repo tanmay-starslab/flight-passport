@@ -1,40 +1,72 @@
-# FlightPassport
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-banner-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/hero-banner-light.svg" />
+    <img alt="FlightPassport — Open-Source Personal Flight Atlas" src="./docs/assets/hero-banner-light.svg" width="100%" />
+  </picture>
 
-An open-source, self-hostable personal **Flight Log & Atlas**, multi-provider email/calendar importer, **Google Maps Timeline** cross-verifier, and dual-format **9:16 & 16:9 video generator** — inspired by [Flighty Passport](https://flighty.com/passport), [`fly-log`](https://github.com/FedericoTartarini/fly-log), and [`AirTrail`](https://github.com/johanohly/AirTrail).
+  <br /><br />
 
-> **Local-first & private:** Your email credentials, tokens, and flight logs stay on your machine inside `/data/` (gitignored). Nothing is sent to third-party servers.
+  <a href="https://github.com/tanmay-starslab/flight-passport/blob/main/LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/LICENSE-MIT-161614?style=flat-square" /></a>
+  <img alt="TypeScript" src="https://img.shields.io/badge/TYPESCRIPT-5.7-161614?style=flat-square" />
+  <img alt="React 19" src="https://img.shields.io/badge/REACT-19-161614?style=flat-square" />
+  <img alt="MapLibre GL JS v6" src="https://img.shields.io/badge/MAPLIBRE_GL-v6_3D_GLOBE-C83E2B?style=flat-square" />
+  <img alt="WebCodecs 60fps" src="https://img.shields.io/badge/VIDEO-1080P_60FPS_H.264-C83E2B?style=flat-square" />
+  <img alt="Tests" src="https://img.shields.io/badge/TESTS-14%2F14_PASSING-1F6040?style=flat-square" />
 
----
+  <br /><br />
 
-## Connecting Accounts (Zero Developer Setup Required)
+  <a href="#features">Features</a> &nbsp;|&nbsp;
+  <a href="#quick-start">Quick Start</a> &nbsp;|&nbsp;
+  <a href="#connecting-accounts">Accounts</a> &nbsp;|&nbsp;
+  <a href="#export-formats">Exports</a> &nbsp;|&nbsp;
+  <a href="#architecture">Architecture</a> &nbsp;|&nbsp;
+  <a href="#api-reference">API</a>
+</div>
 
-Connect as many accounts as you want right inside **Accounts → Connect**:
+<br />
 
-1. **Email Inbox (Gmail, iCloud, Outlook, Yahoo, Fastmail, custom IMAP)** — Enter your email address and an App Password. FlightPassport auto-detects the mail server, connects read-only via `imapflow`, scans for booking confirmations & PDF attachments, and deduplicates legs automatically.
-   - Gmail App Password: [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)
-   - Apple iCloud App-Specific Password: [appleid.apple.com](https://appleid.apple.com/account/manage)
-   - Outlook / Microsoft App Password: [account.live.com](https://account.live.com/proofs/manage/additional)
-2. **Calendar Link (`.ics` / `webcal://`)** — Paste the private iCal feed URL from Google Calendar, Apple Calendar, or Outlook.
-3. **Google Sign-In (OAuth, optional)** — For hosted/team deployments, add your own Google Cloud OAuth Client ID & Secret to enable one-click "Continue with Google".
-4. **Inbound Email Forwarding Webhook** — `POST /api/flights/inbound-email` accepts forwarded confirmation payloads (compatible with Cloudflare Email Routing, Postmark, Resend, or Mailgun).
+> [!IMPORTANT]
+> **Local-first & private by default.** Your email App Passwords, OAuth tokens, calendars, and flight logs live strictly inside `/data/` on your own machine (gitignored). Nothing is uploaded to third-party servers.
 
-Plus zero-login imports:
-- **Google Maps Timeline** (`Timeline.json`, legacy Takeout `Records.json` / Semantic Location History) to GPS-verify flown flights, flag unflown bookings, and discover missing trips
-- **Upload Files** (`.pdf`, `.eml`, `.mbox`, `.ics`, plus **Flighty, AirTrail, MyFlightRadar24 & OpenFlights** CSV/JSON)
-- **Paste Text** (`fly-log` style smart paste) and manual entry with autocomplete across **405 airports** & **85 airlines**
-
----
-
-## Design & Features
-
-- **Warm Editorial Atlas UI** — Bone-paper default theme (`#F6F4EF`) paired with optional neutral charcoal dark mode (`#141413`), vermilion route highlights (`#C83E2B`), and `Instrument Serif` / `DM Sans` / `IBM Plex Mono` typography.
-- **3D Interactive Globe & Fly-Along Airplane** — Powered by **MapLibre GL JS v5** (`projection: globe`) with 4 colorful basemap styles (**Satellite Earth + Cities**, **Carto Voyager Atlas**, **OpenFreeMap Vector**, and **Night Aviation**), antimeridian-safe curved arcs (handles Pacific crossings like `LAX ↔ HND`), a **Follow Plane** fly-along camera, `←`/`→` flight stepping, 3D/2D toggle, and live telemetry.
-- **Digital Passport & Rubber-Ink Stamps** — Distance benchmarks (Earth laps, % to Moon), domestic vs. international split, airline/route breakdowns, hand-stamped SVG airport entries, and one-click **PNG Card** export.
-- **3D Globe Video Studio (MP4)** — Live 30fps compositor recording the actual **3D colorful spinning globe with cities and hopping airplane** in **9:16 Vertical (1080×1920)** and **16:9 Horizontal (1920×1080)** with server-side **FFmpeg MP4** encoding (automatic WebM fallback).
-- **Web, PWA, Docker & Future iOS/Android** — Installable manifest, mobile bottom tab bar, `Dockerfile` + `docker-compose.yml`, and `capacitor.config.ts` with `VITE_API_BASE_URL` support.
+FlightPassport is an open-source, self-hostable personal **Flight Log & 3D Atlas**, multi-provider email/calendar importer, **Google Maps Timeline** cross-verifier, and **native Full-HD 60 fps video & share-card studio** — inspired by [Flighty Passport](https://flighty.com/passport), [`fly-log`](https://github.com/FedericoTartarini/fly-log), and [`AirTrail`](https://github.com/johanohly/AirTrail).
 
 ---
 
+## Automated Ingestion Pipeline
+
+<p align="center">
+  <img src="./docs/assets/pipeline-animated.svg" alt="FlightPassport Ingestion Pipeline" width="100%" />
+</p>
+
+Connect as many email inboxes and calendars as you want directly inside the app — FlightPassport extracts booking confirmations, PDFs, and itinerary events, merges duplicates by PNR/route/date, drops cancelled bookings, cross-verifies against Google Maps Timeline GPS data, and builds your entire flight history automatically.
+
+---
+
+## Features
+
+| Capability | What It Does |
+| :--- | :--- |
+| **3D Interactive Globe** | Real-time **MapLibre GL JS v6** globe (`projection: globe`) with 4 zero-key basemaps (**Satellite Earth + Cities**, **Atlas**, **OpenFreeMap Vector**, **Night Aviation**), Retina `tileSize: 128` imagery, antimeridian-safe geodesic arcs (`LAX ↔ HND`), a **Follow Plane** fly-along camera, supersampled `256×256` jetliner sprite, and `←` / `→` flight stepping. |
+| **60 fps Video Studio** | Deterministic frame-by-frame **WebCodecs `VideoEncoder` + `mp4-muxer`** H.264 exporter rendering natively at **`1080×1920` (9:16)** and **`1920×1080` (16:9)** with **zero upscaling** and **zero dropped frames**. Includes a **`30 fps Fast`** mode, live frame/ETA counter, **Cancel** button, server-side **FFmpeg CRF 15 CFR** fallback, and native **`Save Still Frame (PNG)`**. |
+| **Distance-Scaled Pacing** | Short hops feel brisk while transoceanic journeys get extra breathing room — scaled smoothly across both the interactive globe and exported videos via a bounded power curve anchored at `1,800 km = 1.0×`. |
+| **Digital Passport & Stamps** | Lifetime or per-year stats (kilometers, miles, air time, days aloft, Earth orbits, % to Moon, domestic/international split), Flight Records, airline breakdowns, and rotated rubber-ink airport stamps across **408 airports** & **86 airlines**. |
+| **3× Ultra HD Share Cards** | 4 editorial PNG formats sized for **Instagram** and **WhatsApp** in both **Editorial Paper** and **Matte Charcoal** themes, rendered with **`50m` Natural Earth coastlines**, vector typography, copy-to-clipboard, and **Download All 4** pack export. |
+| **Zero-Slop Editorial UI** | Warm bone paper (`#F6F4EF`), crisp hairlines (`#E2DFD7`), aviation vermilion (`#C83E2B`), neutral charcoal dark mode (`#141413`), and `Instrument Serif` / `DM Sans` / `IBM Plex Mono` typography. |
+
+---
+
+## Social Share Card Studio
+
+<p align="center">
+  <img src="./docs/assets/share-cards-animated.svg" alt="FlightPassport Social Share Card Formats" width="100%" />
+</p>
+
+Export print-sharp PNG cards at **Ultra HD (`3×`)** or **4K Retina (`2×`)** resolution directly from **Passport → Export & Share Cards** (plus live `Save Still Frame (PNG)` captures straight off the 3D satellite globe).
+
+---
+
+<a id="quick-start"></a>
 ## Quick Start
 
 ```bash
@@ -45,26 +77,215 @@ npm install
 npm run dev
 ```
 
-- Web app: `http://localhost:5173`
-- API server: `http://localhost:3001`
+| Service | Local URL |
+| :--- | :--- |
+| Web App (Vite) | `http://localhost:5173` |
+| API Server (Express) | `http://localhost:3001` |
 
-### Production Build
+<details>
+<summary><b>Production Build, Docker &amp; Tests</b></summary>
+<br />
+
+**Production build:**
 ```bash
 npm run build
 npm start
 ```
 
-### Docker
+**Docker Compose:**
 ```bash
 docker compose up --build -d
 ```
 
-### Tests & Typechecks
+**Typecheck & automated test suite (14 tests):**
 ```bash
 npm run typecheck
 npm test
 npm run build
 ```
+
+**Web, PWA & Mobile:**
+- Installable web app (`manifest.webmanifest`, responsive mobile bottom tab bar)
+- Ready to wrap for **iOS & Android** with Capacitor (`capacitor.config.ts` + `VITE_API_BASE_URL`)
+
+</details>
+
+---
+
+<a id="connecting-accounts"></a>
+## Connecting Accounts &amp; Importing Flights
+
+<details open>
+<summary><b>Multi-Account Auto-Sync (Zero Developer Setup Required)</b></summary>
+<br />
+
+Open **Accounts → Connect** inside the app to add as many sources as you like:
+
+1. **Email Inbox (Gmail, iCloud, Outlook, Yahoo, Fastmail, custom IMAP)** — Enter your email address and an App Password. FlightPassport auto-detects the mail server, connects read-only via `imapflow`, scans booking confirmations & PDF attachments, and deduplicates legs automatically.
+   - Gmail App Password: [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)
+   - Apple iCloud App-Specific Password: [appleid.apple.com](https://appleid.apple.com/account/manage)
+   - Outlook / Microsoft App Password: [account.live.com](https://account.live.com/proofs/manage/additional)
+2. **Calendar Link (`.ics` / `webcal://`)** — Paste the private iCal feed URL from Google Calendar, Apple Calendar, or Outlook.
+3. **Google Sign-In (OAuth, optional)** — For hosted/team deployments, add your Google Cloud OAuth Client ID & Secret to enable one-click "Continue with Google".
+4. **Inbound Email Forwarding Webhook** — `POST /api/flights/inbound-email` accepts forwarded confirmation payloads (compatible with Cloudflare Email Routing, Postmark, Resend, or Mailgun).
+
+</details>
+
+<details>
+<summary><b>Zero-Login Imports (Maps Timeline, Files &amp; Smart Paste)</b></summary>
+<br />
+
+- **Google Maps Timeline Cross-Verification** — Upload `Timeline.json` (`semanticSegments`), legacy Takeout `timelineObjects`, or `Records.json` to GPS-verify flown flights, flag unflown bookings, and discover missing trips.
+- **File Drop** — Supports `.pdf` (parsed via `unpdf`), `.eml`, `.mbox`, `.ics`, plus **Flighty**, **AirTrail**, **MyFlightRadar24**, and **OpenFlights** CSV/JSON exports.
+- **Smart Paste & Manual Entry** — Paste itinerary text (`fly-log` style) or add flights manually with instant autocomplete across **408 airports** and **86 airlines**.
+
+</details>
+
+---
+
+<a id="export-formats"></a>
+## Export Formats &amp; Distance-Scaled Pacing
+
+<details>
+<summary><b>Video Studio &amp; Share Card Resolution Matrix</b></summary>
+<br />
+
+| Export | Aspect | Resolution | Engine / Format |
+| :--- | :---: | :---: | :--- |
+| **Vertical Reel / Story** | `9:16` | `1080×1920` | H.264 High MP4 (`60 fps` / `30 fps`, WebCodecs + `mp4-muxer`) |
+| **Widescreen Recap** | `16:9` | `1920×1080` | H.264 High MP4 (`60 fps` / `30 fps`, FFmpeg CRF 15 CFR fallback) |
+| **3D Globe Still Frame** | `9:16` / `16:9` | `1080×1920` / `1920×1080` | Native Retina PNG offscreen capture |
+| **Instagram Post Card** | `4:5` | `3240×4050` (`3×`) / `2160×2700` (`2×`) | PNG (`50m` Natural Earth coastlines) |
+| **Story / Status Card** | `9:16` | `3240×5760` (`3×`) / `2160×3840` (`2×`) | PNG (`50m` Natural Earth coastlines) |
+| **Passport Stamps Page** | `4:5` | `3240×4050` (`3×`) / `2160×2700` (`2×`) | PNG (up to 24 rubber-ink stamps) |
+| **Widescreen Spread Card** | `16:9` | `5760×3240` (`3×`) / `3840×2160` (`2×`) | PNG (2-column magazine layout) |
+
+</details>
+
+<details>
+<summary><b>Distance-Scaled Flight Pacing Formula</b></summary>
+<br />
+
+Instead of giving every hop identical screen time, `shared/pacing.ts` scales each leg's duration relative to great-circle distance anchored at `1,800 km = 1.0×` (exponent `0.34`, clamped to `[0.58×, 1.85×]`):
+
+```text
+weight(d) = clamp((max(150, d) / 1800) ^ 0.34, 0.58, 1.85)
+duration(d) = basePaceSeconds * weight(d)
+```
+
+| Example Leg | Distance | Weight | Duration (at `1.2s` base) |
+| :--- | :---: | :---: | :---: |
+| Short regional hop (`EDI → BHD`) | `217 km` | `0.58×` | `0.70 s` |
+| Domestic flight (`DEL → BLR`) | `1,709 km` | `0.98×` | `1.18 s` |
+| Medium-haul (`LHR → DXB`) | `5,500 km` | `1.46×` | `1.75 s` |
+| Ultra long-haul (`ZRH → LAX`) | `9,535 km` | `1.76×` | `2.12 s` |
+
+</details>
+
+---
+
+<a id="architecture"></a>
+## Architecture
+
+<details>
+<summary><b>Interactive System Diagram (Mermaid)</b></summary>
+<br />
+
+```mermaid
+flowchart LR
+  subgraph Sources["Data Sources"]
+    A["IMAP / Gmail OAuth"]
+    B["iCal / Google Calendar"]
+    C["Maps Timeline JSON"]
+    D["PDF / EML / CSV / Paste"]
+  end
+
+  subgraph Server["Express + TypeScript Backend"]
+    E["flightParser.ts"]
+    F["mapsTimeline.ts"]
+    G["dedup.ts"]
+    H[("Local /data/store.json")]
+    I["FFmpeg CFR Fallback"]
+  end
+
+  subgraph Client["React 19 + MapLibre v6 Frontend"]
+    J["MapTimelineView (3D Globe)"]
+    K["PassportView + ShareCardModal"]
+    L["VideoStudioView + hdGlobeExporter"]
+  end
+
+  A --> E
+  B --> E
+  D --> E
+  C --> F
+  E --> G
+  F --> G
+  G --> H
+  H --> J
+  H --> K
+  H --> L
+  L -->|"fallback"| I
+```
+
+</details>
+
+<details>
+<summary><b>Repository Structure</b></summary>
+<br />
+
+```text
+flight-passport/
+├── shared/
+│   ├── airports.ts          # Great-circle math & lookup helpers
+│   ├── pacing.ts            # Distance-scaled flight playback scheduler
+│   ├── stats.ts             # Lifetime / yearly KPI & timeline aggregator
+│   ├── types.ts             # Shared TypeScript contracts
+│   └── data/                # 408 airports & 86 airlines catalog
+├── server/
+│   ├── src/
+│   │   ├── parser/          # E-ticket, PDF, EML, ICS, Maps Timeline, CSV/JSON
+│   │   ├── services/        # IMAP sync, iCal sync, Google OAuth/Gmail/Calendar
+│   │   ├── routes/          # Auth, flights, sync, video transcode APIs
+│   │   └── store.ts         # Local-first JSON persistence (/data/)
+│   └── tests/parser.test.ts # 14 automated unit tests
+├── client/
+│   └── src/
+│       ├── components/      # MapTimeline, Passport, ShareCardModal, VideoStudio, Accounts
+│       ├── globe/           # MapLibre v6 styles, geodesic arcs, 256×256 jet sprite
+│       ├── passport/        # 3× Ultra HD canvas card renderer (50m coastlines)
+│       └── video/           # WebCodecs H.264 + mp4-muxer deterministic exporter
+└── docs/assets/             # Adaptive light/dark animated README SVGs
+```
+
+</details>
+
+---
+
+<a id="api-reference"></a>
+## API Reference
+
+<details>
+<summary><b>REST Endpoints Overview</b></summary>
+<br />
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/health` | Server health & capability check |
+| `GET` | `/api/flights?year=all` | List flights, settings, and computed `PassportStats` |
+| `POST` | `/api/flights` | Create a flight manually |
+| `PUT` / `DELETE` | `/api/flights/:id` | Update or remove a flight record |
+| `POST` | `/api/flights/import` | Multipart import (`.pdf`, `.eml`, `.mbox`, `.ics`, `.csv`, `.json`) |
+| `POST` | `/api/flights/parse-text` | Smart-paste itinerary extraction |
+| `POST` | `/api/flights/verify-timeline` | Google Maps Timeline GPS verification |
+| `POST` | `/api/flights/inbound-email` | Webhook for forwarded confirmation emails |
+| `GET` | `/api/flights/export?format=json\|csv` | Export normalized flight logbook |
+| `GET` | `/api/accounts` | List connected email/calendar sources |
+| `POST` | `/api/accounts/imap` | Connect read-only IMAP inbox |
+| `POST` | `/api/accounts/ical` | Connect `.ics` / `webcal://` calendar feed |
+| `POST` | `/api/sync/run` | Trigger incremental multi-account sync |
+| `POST` | `/api/video/transcode?fps=60` | Server-side FFmpeg CFR H.264 MP4 fallback |
+
+</details>
 
 ---
 
