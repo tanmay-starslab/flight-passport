@@ -1,0 +1,49 @@
+{
+  "name": "flight-passport",
+  "version": "1.0.0",
+  "description": "Open-source personal Flight Passport, multi-account Gmail/Calendar flight importer, interactive geodesic map, and animated 9:16 & 16:9 video studio.",
+  "type": "module",
+  "private": false,
+  "license": "MIT",
+  "scripts": {
+    "dev": "concurrently -n server,client -c amber,cyan \"tsx watch server/src/index.ts\" \"vite --config client/vite.config.ts\"",
+    "build": "vite build --config client/vite.config.ts && tsc --noEmit -p server/tsconfig.json",
+    "start": "tsx server/src/index.ts",
+    "typecheck": "tsc --noEmit -p client/tsconfig.json && tsc --noEmit -p server/tsconfig.json",
+    "test": "tsx --test server/tests/parser.test.ts"
+  },
+  "dependencies": {
+    "@phosphor-icons/react": "^2.1.7",
+    "cors": "^2.8.5",
+    "d3-geo": "^3.1.0",
+    "dotenv": "^16.4.7",
+    "express": "^5.1.0",
+    "googleapis": "^144.0.0",
+    "mailparser": "^3.7.2",
+    "multer": "^2.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "topojson-client": "^3.1.0",
+    "unpdf": "^0.12.1",
+    "world-atlas": "^2.0.2",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.14",
+    "@types/cors": "^2.8.17",
+    "@types/d3-geo": "^3.1.0",
+    "@types/express": "^5.0.0",
+    "@types/mailparser": "^3.4.5",
+    "@types/multer": "^1.4.12",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/topojson-client": "^3.1.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "tailwindcss": "^4.0.14",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7"
+  }
+}

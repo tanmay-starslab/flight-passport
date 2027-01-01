@@ -1,0 +1,18 @@
+{
+  "name": "FlightPassport",
+  "short_name": "FlightPassport",
+  "description": "Personal Flight Passport, multi-account Gmail/Calendar flight sync, Google Maps Timeline cross-verification, and animated 9:16 & 16:9 video studio.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#06090F",
+  "theme_color": "#06090F",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
