@@ -21,6 +21,7 @@
     "googleapis": "^144.0.0",
     "imapflow": "^2.16.0",
     "mailparser": "^3.7.2",
+    "maplibre-gl": "^6.23.1",
     "multer": "^2.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

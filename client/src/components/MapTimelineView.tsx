@@ -1,23 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { geoGraticule10, geoInterpolate, geoNaturalEarth1, geoPath } from 'd3-geo';
-import { feature } from 'topojson-client';
-import worldAtlas from 'world-atlas/countries-110m.json';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as maplibregl from 'maplibre-gl';
 import {
   ArrowCounterClockwise,
-  ArrowsOutSimple,
+  CaretLeft,
+  CaretRight,
   Globe,
+  MapTrifold,
   Minus,
+  NavigationArrow,
   Pause,
   Play,
   Plus,
 } from '@phosphor-icons/react';
 import { formatDuration, getAirline, getAirport } from '@shared/airports';
 import { computePassportStats } from '@shared/stats';
-import type { Airport, FlightRecord } from '@shared/types';
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const WORLD_COUNTRIES = feature(worldAtlas as any, (worldAtlas as any).objects.countries) as any;
-const GRATICULE = geoGraticule10();
+import type { Airport, FlightRecord, GlobeMapStyle } from '@shared/types';
+import {
+  GLOBE_STYLE_OPTIONS,
+  buildGeodesicGeometry,
+  buildPartialGeodesic,
+  computeLegCamera,
+  createAirplaneIconData,
+  getMapStyleSpec,
+  getRouteColors,
+  lerpLon,
+} from '../globe/globeStyles';
 
 interface MapTimelineViewProps {
   flights: FlightRecord[];
@@ -34,38 +41,8 @@ function formatMonthYear(dateStr: string): string {
   return `${months[m - 1]} ${y}`;
 }
 
-function drawJetIcon(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  angle: number,
-  size: number,
-  fill: string
-) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.moveTo(size * 1.15, 0);
-  ctx.lineTo(size * 0.25, -size * 0.26);
-  ctx.lineTo(-size * 0.25, -size * 1.05);
-  ctx.lineTo(-size * 0.55, -size * 1.05);
-  ctx.lineTo(-size * 0.28, -size * 0.24);
-  ctx.lineTo(-size * 0.78, -size * 0.18);
-  ctx.lineTo(-size * 1.05, -size * 0.48);
-  ctx.lineTo(-size * 1.2, -size * 0.48);
-  ctx.lineTo(-size * 1.0, 0);
-  ctx.lineTo(-size * 1.2, size * 0.48);
-  ctx.lineTo(-size * 1.05, size * 0.48);
-  ctx.lineTo(-size * 0.78, size * 0.18);
-  ctx.lineTo(-size * 0.28, size * 0.24);
-  ctx.lineTo(-size * 0.55, size * 1.05);
-  ctx.lineTo(-size * 0.25, size * 1.05);
-  ctx.lineTo(size * 0.25, size * 0.26);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
+function emptyFC(): GeoJSON.FeatureCollection {
+  return { type: 'FeatureCollection', features: [] };
 }
 
 export function MapTimelineView({
@@ -88,99 +65,303 @@ export function MapTimelineView({
     [confirmedFlights, yearFilter]
   );
 
+  const [mapStyle, setMapStyle] = useState<GlobeMapStyle>(darkMode ? 'satellite' : 'satellite');
+  const [globeMode, setGlobeMode] = useState<boolean>(true);
+  const [followPlane, setFollowPlane] = useState<boolean>(true);
   const [cursor, setCursor] = useState<number>(confirmedFlights.length);
-  const [playing, setPlaying] = useState(false);
+  const [playing, setPlaying] = useState<boolean>(false);
   const [speed, setSpeed] = useState<number>(1);
-  const [hovered, setHovered] = useState<{
-    airport: Airport;
-    visits: number;
-    firstDate: string;
-    x: number;
-    y: number;
-  } | null>(null);
+  const [styleReadyVersion, setStyleReadyVersion] = useState<number>(0);
 
-  const [view, setView] = useState<{ lon: number; lat: number; zoom: number }>({
-    lon: 55,
-    lat: 26,
-    zoom: 1.5,
+  const mapContainerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const popupRef = useRef<maplibregl.Popup | null>(null);
+  const camRef = useRef<{ lon: number; lat: number; zoom: number; pitch: number }>({
+    lon: 46,
+    lat: 30,
+    zoom: 1.55,
+    pitch: 14,
   });
+  const followPlaneRef = useRef(followPlane);
+  followPlaneRef.current = followPlane;
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [size, setSize] = useState({ w: 1200, h: 520 });
-  const dragRef = useRef<{
-    active: boolean;
-    startX: number;
-    startY: number;
-    startLon: number;
-    startLat: number;
-  }>({ active: false, startX: 0, startY: 0, startLon: 0, startLat: 0 });
-  const screenNodesRef = useRef<
-    Array<{ airport: Airport; visits: number; firstDate: string; x: number; y: number }>
-  >([]);
+  const mapStyleRef = useRef(mapStyle);
+  mapStyleRef.current = mapStyle;
+  const globeModeRef = useRef(globeMode);
+  globeModeRef.current = globeMode;
 
-  const fitRoutes = () => {
-    const lons: number[] = [];
-    const lats: number[] = [];
-    for (const f of confirmedFlights) {
-      const a = getAirport(f.origin);
-      const b = getAirport(f.destination);
-      if (a) {
-        lons.push(a.lon);
-        lats.push(a.lat);
-      }
-      if (b) {
-        lons.push(b.lon);
-        lats.push(b.lat);
-      }
+  const attachFlightLayers = useCallback((map: maplibregl.Map, styleId: GlobeMapStyle) => {
+    const colors = getRouteColors(styleId);
+
+    try {
+      map.setProjection({ type: globeModeRef.current ? 'globe' : 'mercator' });
+    } catch {
+      // older fallback guard
     }
-    if (lons.length === 0) {
-      setView({ lon: 20, lat: 22, zoom: 1 });
-      return;
+
+    try {
+      map.setSky({
+        'sky-color': colors.skyColor,
+        'horizon-color': colors.horizonColor,
+        'fog-color': colors.fogColor,
+        'atmosphere-blend': globeModeRef.current ? colors.atmosphereBlend : 0,
+      });
+    } catch {
+      // ignore if style lacks sky support
     }
-    const minLon = Math.min(...lons);
-    const maxLon = Math.max(...lons);
-    const minLat = Math.min(...lats);
-    const maxLat = Math.max(...lats);
-    const spanLon = Math.max(24, maxLon - minLon);
-    const spanLat = Math.max(16, maxLat - minLat);
-    const zoom = Math.max(1, Math.min(4.2, Math.min(280 / spanLon, 120 / spanLat)));
-    setView({
-      lon: (minLon + maxLon) / 2,
-      lat: (minLat + maxLat) / 2,
-      zoom,
+
+    if (!map.hasImage('plane-icon')) {
+      const iconData = createAirplaneIconData(colors.activeInner);
+      map.addImage('plane-icon', iconData, { pixelRatio: 2 });
+    }
+
+    if (!map.getSource('completed-routes')) {
+      map.addSource('completed-routes', { type: 'geojson', data: emptyFC() });
+      map.addLayer({
+        id: 'completed-routes-layer',
+        type: 'line',
+        source: 'completed-routes',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': colors.completed,
+          'line-opacity': colors.completedOpacity,
+          'line-width': ['interpolate', ['linear'], ['get', 'count'], 1, 2.0, 4, 3.6],
+        },
+      });
+    }
+
+    if (!map.getSource('active-route-preview')) {
+      map.addSource('active-route-preview', { type: 'geojson', data: emptyFC() });
+      map.addLayer({
+        id: 'active-route-preview-layer',
+        type: 'line',
+        source: 'active-route-preview',
+        layout: { 'line-cap': 'round' },
+        paint: {
+          'line-color': colors.preview,
+          'line-width': 2.0,
+          'line-dasharray': [2, 3],
+        },
+      });
+    }
+
+    if (!map.getSource('active-route-flown')) {
+      map.addSource('active-route-flown', { type: 'geojson', data: emptyFC() });
+      map.addLayer({
+        id: 'active-route-casing',
+        type: 'line',
+        source: 'active-route-flown',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': colors.activeOuter,
+          'line-width': 6.0,
+          'line-opacity': 0.9,
+        },
+      });
+      map.addLayer({
+        id: 'active-route-core',
+        type: 'line',
+        source: 'active-route-flown',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': colors.activeInner,
+          'line-width': 3.4,
+        },
+      });
+    }
+
+    if (!map.getSource('airports')) {
+      map.addSource('airports', { type: 'geojson', data: emptyFC() });
+      map.addLayer({
+        id: 'airports-circle',
+        type: 'circle',
+        source: 'airports',
+        paint: {
+          'circle-radius': [
+            'case',
+            ['get', 'isActive'],
+            7,
+            ['interpolate', ['linear'], ['get', 'visits'], 1, 4.2, 12, 8.2],
+          ],
+          'circle-color': [
+            'case',
+            ['get', 'isActive'],
+            colors.activeAirportFill,
+            colors.airportFill,
+          ],
+          'circle-stroke-color': colors.airportStroke,
+          'circle-stroke-width': 2,
+        },
+      });
+      map.addLayer({
+        id: 'airports-label',
+        type: 'symbol',
+        source: 'airports',
+        layout: {
+          'text-field': ['get', 'iata'],
+          'text-size': 11,
+          'text-offset': [0, -1.25],
+          'text-anchor': 'bottom',
+          'text-allow-overlap': false,
+          'text-optional': true,
+        },
+        paint: {
+          'text-color': colors.labelText,
+          'text-halo-color': colors.labelHalo,
+          'text-halo-width': 1.6,
+        },
+      });
+    }
+
+    if (!map.getSource('active-plane')) {
+      map.addSource('active-plane', { type: 'geojson', data: emptyFC() });
+      map.addLayer({
+        id: 'active-plane-layer',
+        type: 'symbol',
+        source: 'active-plane',
+        layout: {
+          'icon-image': 'plane-icon',
+          'icon-size': 0.72,
+          'icon-rotate': ['get', 'bearing'],
+          'icon-rotation-alignment': 'map',
+          'icon-pitch-alignment': 'map',
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        },
+      });
+    }
+
+    setStyleReadyVersion((v) => v + 1);
+  }, []);
+
+  // Initialize MapLibre 3D Globe once
+  useEffect(() => {
+    if (!mapContainerRef.current || mapRef.current) return;
+
+    const map = new maplibregl.Map({
+      container: mapContainerRef.current,
+      style: getMapStyleSpec(mapStyleRef.current),
+      center: [46, 30],
+      zoom: 1.55,
+      pitch: 14,
+      antialias: true,
+      maxZoom: 12,
+      minZoom: 0.85,
+      attributionControl: false,
+      canvasContextAttributes: { preserveDrawingBuffer: true },
+    } as maplibregl.MapOptions);
+
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+
+    const popup = new maplibregl.Popup({
+      closeButton: false,
+      closeOnClick: false,
+      offset: 12,
     });
-  };
+    popupRef.current = popup;
 
+    map.on('style.load', () => {
+      attachFlightLayers(map, mapStyleRef.current);
+    });
+
+    // Disengage auto-follow when user drags/zooms manually
+    map.on('dragstart', () => {
+      setFollowPlane(false);
+    });
+
+    map.on('mouseenter', 'airports-circle', (e: maplibregl.MapLayerMouseEvent) => {
+      map.getCanvas().style.cursor = 'pointer';
+      const feat = e.features?.[0];
+      if (!feat || feat.geometry.type !== 'Point') return;
+      const props = feat.properties as {
+        iata: string;
+        city: string;
+        country: string;
+        visits: number;
+        firstDate: string;
+      };
+      popup
+        .setLngLat(feat.geometry.coordinates as [number, number])
+        .setHTML(
+          `<div style="font-size:13px;line-height:1.35">
+            <div style="font-family:'IBM Plex Mono',monospace;font-weight:600;color:#C83E2B">${props.iata} · ${props.city}</div>
+            <div style="opacity:0.8">${props.country} · ${props.visits} visit${props.visits > 1 ? 's' : ''}</div>
+            <div style="font-family:'IBM Plex Mono',monospace;font-size:11px;opacity:0.65">First: ${formatMonthYear(props.firstDate)}</div>
+          </div>`
+        )
+        .addTo(map);
+    });
+
+    map.on('mouseleave', 'airports-circle', () => {
+      map.getCanvas().style.cursor = '';
+      popup.remove();
+    });
+
+    mapRef.current = map;
+    return () => {
+      popup.remove();
+      map.remove();
+      mapRef.current = null;
+    };
+  }, [attachFlightLayers]);
+
+  // Swap basemap style cleanly
+  const prevStyleRef = useRef<GlobeMapStyle>(mapStyle);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || prevStyleRef.current === mapStyle) return;
+    prevStyleRef.current = mapStyle;
+    map.setStyle(getMapStyleSpec(mapStyle));
+  }, [mapStyle]);
+
+  // Toggle 3D Globe vs 2D Flat Mercator
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    try {
+      map.setProjection({ type: globeMode ? 'globe' : 'mercator' });
+      const colors = getRouteColors(mapStyle);
+      map.setSky({
+        'sky-color': colors.skyColor,
+        'horizon-color': colors.horizonColor,
+        'fog-color': colors.fogColor,
+        'atmosphere-blend': globeMode ? colors.atmosphereBlend : 0,
+      });
+    } catch {
+      // ignore if style not yet ready
+    }
+  }, [globeMode, mapStyle]);
+
+  // Reset cursor when year filter or flight count changes
   useEffect(() => {
     setCursor(confirmedFlights.length);
     setPlaying(false);
-    fitRoutes();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [confirmedFlights.length, yearFilter]);
 
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const obs = new ResizeObserver((entries) => {
-      const rect = entries[0]?.contentRect;
-      if (rect && rect.width > 0 && rect.height > 0) {
-        setSize({ w: rect.width, h: rect.height });
-      }
+  // Fit globe to overview showing all routes
+  const fitAllRoutes = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    setFollowPlane(false);
+    map.easeTo({
+      center: [46, 30],
+      zoom: globeModeRef.current ? 1.55 : 1.35,
+      pitch: 14,
+      duration: 900,
     });
-    obs.observe(el);
-    return () => obs.disconnect();
   }, []);
 
+  // Playback loop — smooth continuous fly-along animation
   useEffect(() => {
     if (!playing) return;
     let last = performance.now();
     let raf = 0;
+
     const tick = (now: number) => {
-      const dt = (now - last) / 1000;
+      const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       setCursor((prev) => {
-        const next = prev + dt * 0.85 * speed;
+        const next = prev + dt * 0.55 * speed;
         if (next >= confirmedFlights.length) {
           setPlaying(false);
           return confirmedFlights.length;
@@ -189,6 +370,7 @@ export function MapTimelineView({
       });
       raf = window.requestAnimationFrame(tick);
     };
+
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
   }, [playing, speed, confirmedFlights.length]);
@@ -198,6 +380,162 @@ export function MapTimelineView({
     Math.max(0, Math.floor(cursor === confirmedFlights.length ? cursor - 1 : cursor))
   );
   const activeFlight = confirmedFlights.length > 0 ? confirmedFlights[activeLegIndex] : undefined;
+
+  // Update GeoJSON sources & fly-along camera every frame (no isStyleLoaded() blocker on style switch!)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const completedSrc = map.getSource('completed-routes') as maplibregl.GeoJSONSource | undefined;
+    const previewSrc = map.getSource('active-route-preview') as maplibregl.GeoJSONSource | undefined;
+    const flownSrc = map.getSource('active-route-flown') as maplibregl.GeoJSONSource | undefined;
+    const airportsSrc = map.getSource('airports') as maplibregl.GeoJSONSource | undefined;
+    const planeSrc = map.getSource('active-plane') as maplibregl.GeoJSONSource | undefined;
+    if (!completedSrc || !previewSrc || !flownSrc || !airportsSrc || !planeSrc) return;
+
+    const routeCounts = new Map<string, number>();
+    const visits = new Map<string, { airport: Airport; visits: number; firstDate: string }>();
+
+    const touchAirport = (code: string, date: string) => {
+      const ap = getAirport(code);
+      if (!ap) return;
+      const ex = visits.get(code);
+      if (ex) ex.visits += 1;
+      else visits.set(code, { airport: ap, visits: 1, firstDate: date });
+    };
+
+    const completeCount =
+      cursor >= confirmedFlights.length
+        ? confirmedFlights.length
+        : Math.min(confirmedFlights.length, Math.floor(cursor));
+
+    const completedFeatures: GeoJSON.Feature[] = [];
+    for (let i = 0; i < completeCount; i++) {
+      const f = confirmedFlights[i];
+      const a = getAirport(f.origin);
+      const b = getAirport(f.destination);
+      if (!a || !b) continue;
+      touchAirport(a.iata, f.date);
+      touchAirport(b.iata, f.date);
+      const key = [a.iata, b.iata].sort().join('-');
+      const count = (routeCounts.get(key) ?? 0) + 1;
+      routeCounts.set(key, count);
+      completedFeatures.push({
+        type: 'Feature',
+        properties: { count },
+        geometry: buildGeodesicGeometry([a.lon, a.lat], [b.lon, b.lat], 56),
+      });
+    }
+    completedSrc.setData({ type: 'FeatureCollection', features: completedFeatures });
+
+    const inFlight = cursor > 0 && cursor < confirmedFlights.length;
+    if (inFlight) {
+      const idx = Math.floor(cursor);
+      const frac = Math.max(0.005, Math.min(0.999, cursor - idx));
+      const f = confirmedFlights[idx];
+      const a = getAirport(f.origin);
+      const b = getAirport(f.destination);
+      if (a && b) {
+        touchAirport(a.iata, f.date);
+        touchAirport(b.iata, f.date);
+        const partial = buildPartialGeodesic([a.lon, a.lat], [b.lon, b.lat], frac, 64);
+        previewSrc.setData({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: {},
+              geometry: buildGeodesicGeometry([a.lon, a.lat], [b.lon, b.lat], 64),
+            },
+          ],
+        });
+        flownSrc.setData({
+          type: 'FeatureCollection',
+          features: [
+            { type: 'Feature', properties: {}, geometry: partial.geometry },
+          ],
+        });
+        planeSrc.setData({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: { bearing: partial.bearingDeg },
+              geometry: { type: 'Point', coordinates: partial.head },
+            },
+          ],
+        });
+
+        if (followPlaneRef.current) {
+          const target = computeLegCamera(a, b, f.distanceKm, frac, false);
+          const damping = playing ? 0.14 : 0.35;
+          camRef.current = {
+            lon: lerpLon(camRef.current.lon, target.center[0], damping),
+            lat: camRef.current.lat + (target.center[1] - camRef.current.lat) * damping,
+            zoom: camRef.current.zoom + (target.zoom - camRef.current.zoom) * damping,
+            pitch: camRef.current.pitch + (target.pitch - camRef.current.pitch) * damping,
+          };
+          map.jumpTo({
+            center: [camRef.current.lon, camRef.current.lat],
+            zoom: camRef.current.zoom,
+            pitch: camRef.current.pitch,
+          });
+        }
+      }
+    } else if (confirmedFlights.length > 0) {
+      // Resting overview — highlight latest route softly & show plane parked at final airport
+      const last = confirmedFlights[confirmedFlights.length - 1];
+      const a = getAirport(last.origin);
+      const b = getAirport(last.destination);
+      previewSrc.setData(emptyFC());
+      if (a && b) {
+        const full = buildPartialGeodesic([a.lon, a.lat], [b.lon, b.lat], 1, 56);
+        flownSrc.setData({
+          type: 'FeatureCollection',
+          features: [{ type: 'Feature', properties: {}, geometry: full.geometry }],
+        });
+        planeSrc.setData({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: { bearing: full.bearingDeg },
+              geometry: { type: 'Point', coordinates: [b.lon, b.lat] },
+            },
+          ],
+        });
+      } else {
+        flownSrc.setData(emptyFC());
+        planeSrc.setData(emptyFC());
+      }
+    } else {
+      previewSrc.setData(emptyFC());
+      flownSrc.setData(emptyFC());
+      planeSrc.setData(emptyFC());
+    }
+
+    const airportFeatures: GeoJSON.Feature[] = [];
+    for (const entry of visits.values()) {
+      const isActive = Boolean(
+        activeFlight &&
+          (entry.airport.iata === activeFlight.origin ||
+            entry.airport.iata === activeFlight.destination)
+      );
+      airportFeatures.push({
+        type: 'Feature',
+        properties: {
+          iata: entry.airport.iata,
+          city: entry.airport.city,
+          country: entry.airport.country,
+          visits: entry.visits,
+          firstDate: entry.firstDate,
+          isActive,
+        },
+        geometry: { type: 'Point', coordinates: [entry.airport.lon, entry.airport.lat] },
+      });
+    }
+    airportsSrc.setData({ type: 'FeatureCollection', features: airportFeatures });
+  }, [confirmedFlights, cursor, activeFlight, playing, styleReadyVersion]);
 
   const displayStats = useMemo(() => {
     if (confirmedFlights.length === 0 || cursor <= 0) {
@@ -218,9 +556,7 @@ export function MapTimelineView({
     const frac = cursor - i;
     const prev = i > 0 ? stats.timeline[i - 1] : undefined;
     const curr = stats.timeline[i];
-    if (!curr) {
-      return { km: 0, miles: 0, dur: 0, flights: 0, trips: 0, airports: 0, countries: 0 };
-    }
+    if (!curr) return { km: 0, miles: 0, dur: 0, flights: 0, trips: 0, airports: 0, countries: 0 };
     return {
       km: Math.round((prev?.cumulativeKm ?? 0) + (curr.cumulativeKm - (prev?.cumulativeKm ?? 0)) * frac),
       miles: Math.round(
@@ -237,260 +573,92 @@ export function MapTimelineView({
     };
   }, [confirmedFlights.length, cursor, stats]);
 
-  // Draw crisp printed-atlas canvas
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+  function stepFlight(delta: number) {
+    if (confirmedFlights.length === 0) return;
+    setPlaying(false);
+    setFollowPlane(true);
+    const currentIdx = Math.floor(cursor === confirmedFlights.length ? cursor - 1 : cursor);
+    const nextIdx = Math.max(0, Math.min(confirmedFlights.length - 1, currentIdx + delta));
+    const targetCursor = nextIdx + 0.55;
+    setCursor(targetCursor);
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(size.w * dpr);
-    canvas.height = Math.round(size.h * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    const ocean = darkMode ? '#181816' : '#EAE6DC';
-    const land = darkMode ? '#242421' : '#FAF8F4';
-    const border = darkMode ? '#3A3A35' : '#CFC9BD';
-    const grat = darkMode ? 'rgba(255,255,255,0.045)' : 'rgba(22,22,20,0.055)';
-    const routeInk = darkMode ? 'rgba(242,239,233,0.38)' : 'rgba(22,22,20,0.32)';
-    const vermilion = darkMode ? '#E0523E' : '#C83E2B';
-    const dotInk = darkMode ? '#F2EFE9' : '#161614';
-    const labelInk = darkMode ? '#F2EFE9' : '#161614';
-
-    ctx.fillStyle = ocean;
-    ctx.fillRect(0, 0, size.w, size.h);
-
-    const baseScale = Math.min(size.w / 5.4, size.h / 2.65);
-    const proj = geoNaturalEarth1().scale(baseScale * view.zoom).translate([0, 0]);
-    const centerPt = proj([view.lon, view.lat]) ?? [0, 0];
-    proj.translate([size.w / 2 - centerPt[0], size.h / 2 - centerPt[1]]);
-    const path = geoPath(proj, ctx);
-
-    ctx.beginPath();
-    path(GRATICULE);
-    ctx.strokeStyle = grat;
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-
-    ctx.beginPath();
-    path(WORLD_COUNTRIES);
-    ctx.fillStyle = land;
-    ctx.fill();
-    ctx.strokeStyle = border;
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-
-    const routeCounts = new Map<string, number>();
-    const completeCount = Math.min(confirmedFlights.length, Math.floor(cursor));
-    const visits = new Map<string, { airport: Airport; visits: number; firstDate: string }>();
-
-    const touchAirport = (code: string, date: string) => {
-      const ap = getAirport(code);
-      if (!ap) return;
-      const existing = visits.get(code);
-      if (existing) existing.visits += 1;
-      else visits.set(code, { airport: ap, visits: 1, firstDate: date });
-    };
-
-    for (let i = 0; i < completeCount; i++) {
-      const f = confirmedFlights[i];
-      const a = getAirport(f.origin);
-      const b = getAirport(f.destination);
-      if (!a || !b) continue;
-      touchAirport(a.iata, f.date);
-      touchAirport(b.iata, f.date);
-      const key = [a.iata, b.iata].sort().join('-');
-      const count = (routeCounts.get(key) ?? 0) + 1;
-      routeCounts.set(key, count);
-
-      ctx.beginPath();
-      path({
-        type: 'LineString',
-        coordinates: [
-          [a.lon, a.lat],
-          [b.lon, b.lat],
-        ],
+    const f = confirmedFlights[nextIdx];
+    const a = getAirport(f.origin);
+    const b = getAirport(f.destination);
+    const map = mapRef.current;
+    if (map && a && b) {
+      const target = computeLegCamera(a, b, f.distanceKm, 0.55, false);
+      camRef.current = {
+        lon: target.center[0],
+        lat: target.center[1],
+        zoom: target.zoom,
+        pitch: target.pitch,
+      };
+      map.flyTo({
+        center: target.center,
+        zoom: target.zoom,
+        pitch: target.pitch,
+        duration: 1100,
+        essential: true,
       });
-      ctx.strokeStyle = routeInk;
-      ctx.lineWidth = Math.min(3.5, 1.35 + (count - 1) * 0.55);
-      ctx.stroke();
     }
+  }
 
-    // Active flight leg
-    if (cursor < confirmedFlights.length && cursor > 0) {
-      const idx = Math.floor(cursor);
-      const frac = Math.max(0.01, cursor - idx);
-      const f = confirmedFlights[idx];
-      const a = getAirport(f.origin);
-      const b = getAirport(f.destination);
-      if (a && b) {
-        touchAirport(a.iata, f.date);
-        touchAirport(b.iata, f.date);
-        const interp = geoInterpolate([a.lon, a.lat], [b.lon, b.lat]);
-        const steps = Math.max(8, Math.round(48 * frac));
-        const coords: [number, number][] = [];
-        for (let s = 0; s <= steps; s++) coords.push(interp((s / steps) * frac));
-
-        // Dashed preview of remaining leg
-        ctx.save();
-        ctx.setLineDash([4, 5]);
-        ctx.beginPath();
-        path({
-          type: 'LineString',
-          coordinates: [
-            [a.lon, a.lat],
-            [b.lon, b.lat],
-          ],
-        });
-        ctx.strokeStyle = darkMode ? 'rgba(224,82,62,0.3)' : 'rgba(200,62,43,0.28)';
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-        ctx.restore();
-
-        // Drawn portion in crisp vermilion
-        ctx.beginPath();
-        path({ type: 'LineString', coordinates: coords });
-        ctx.strokeStyle = vermilion;
-        ctx.lineWidth = 2.6;
-        ctx.lineCap = 'round';
-        ctx.stroke();
-
-        const pHead = proj(interp(frac));
-        const pTail = proj(interp(Math.max(0, frac - 0.03)));
-        if (pHead && pTail) {
-          drawJetIcon(
-            ctx,
-            pHead[0],
-            pHead[1],
-            Math.atan2(pHead[1] - pTail[1], pHead[0] - pTail[0]),
-            9,
-            vermilion
-          );
+  function handlePlayPause() {
+    if (confirmedFlights.length === 0) return;
+    if (!playing) {
+      setFollowPlane(true);
+      if (cursor >= confirmedFlights.length - 0.05) {
+        const first = confirmedFlights[0];
+        const a = getAirport(first.origin);
+        const b = getAirport(first.destination);
+        if (a && b) {
+          const target = computeLegCamera(a, b, first.distanceKm, 0.02, false);
+          camRef.current = {
+            lon: target.center[0],
+            lat: target.center[1],
+            zoom: target.zoom,
+            pitch: target.pitch,
+          };
+          mapRef.current?.flyTo({
+            center: target.center,
+            zoom: target.zoom,
+            pitch: target.pitch,
+            duration: 900,
+          });
         }
+        setCursor(0.02);
       }
-    } else if (confirmedFlights.length > 0 && cursor >= confirmedFlights.length) {
-      // Highlight most recent flight route softly on resting view
-      const last = confirmedFlights[confirmedFlights.length - 1];
-      const a = getAirport(last.origin);
-      const b = getAirport(last.destination);
-      if (a && b) {
-        ctx.beginPath();
-        path({
-          type: 'LineString',
-          coordinates: [
-            [a.lon, a.lat],
-            [b.lon, b.lat],
-          ],
-        });
-        ctx.strokeStyle = vermilion;
-        ctx.lineWidth = 2.2;
-        ctx.stroke();
-      }
+      setPlaying(true);
+    } else {
+      setPlaying(false);
     }
-
-    // Airport nodes & crisp mono labels
-    const nodes: Array<{ airport: Airport; visits: number; firstDate: string; x: number; y: number }> = [];
-    for (const entry of visits.values()) {
-      const pt = proj([entry.airport.lon, entry.airport.lat]);
-      if (!pt) continue;
-      const isEndpoint =
-        activeFlight &&
-        (entry.airport.iata === activeFlight.origin ||
-          entry.airport.iata === activeFlight.destination);
-      const r = Math.min(7, 3.2 + Math.sqrt(entry.visits) * 0.9);
-      ctx.beginPath();
-      ctx.arc(pt[0], pt[1], r, 0, Math.PI * 2);
-      ctx.fillStyle = isEndpoint ? vermilion : dotInk;
-      ctx.fill();
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = land;
-      ctx.stroke();
-
-      ctx.font = '600 11px "IBM Plex Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = isEndpoint ? vermilion : labelInk;
-      ctx.fillText(entry.airport.iata, pt[0], pt[1] - r - 5);
-
-      nodes.push({ ...entry, x: pt[0], y: pt[1] });
-    }
-    screenNodesRef.current = nodes;
-  }, [size, view, confirmedFlights, cursor, activeFlight, darkMode]);
-
-  function handlePointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = {
-      active: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      startLon: view.lon,
-      startLat: view.lat,
-    };
-  }
-
-  function handlePointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-
-    if (dragRef.current.active) {
-      const dx = e.clientX - dragRef.current.startX;
-      const dy = e.clientY - dragRef.current.startY;
-      const degPerPx = 0.28 / view.zoom;
-      setView((v) => ({
-        ...v,
-        lon: Math.max(-165, Math.min(165, dragRef.current.startLon - dx * degPerPx)),
-        lat: Math.max(-65, Math.min(75, dragRef.current.startLat + dy * degPerPx)),
-      }));
-      setHovered(null);
-      return;
-    }
-
-    let nearest = null as (typeof screenNodesRef.current)[number] | null;
-    let bestD = 18;
-    for (const node of screenNodesRef.current) {
-      const d = Math.hypot(node.x - mx, node.y - my);
-      if (d < bestD) {
-        bestD = d;
-        nearest = node;
-      }
-    }
-    setHovered(nearest);
-  }
-
-  function handlePointerUp() {
-    dragRef.current.active = false;
-  }
-
-  function handleWheel(e: React.WheelEvent<HTMLCanvasElement>) {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.14 : 0.88;
-    setView((v) => ({ ...v, zoom: Math.max(0.9, Math.min(6, v.zoom * factor)) }));
   }
 
   const activeAirline = activeFlight?.airlineCode ? getAirline(activeFlight.airlineCode) : undefined;
+  const activeOrig = activeFlight ? getAirport(activeFlight.origin) : undefined;
+  const activeDest = activeFlight ? getAirport(activeFlight.destination) : undefined;
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
       {/* Header Row */}
-      <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+      <div className="mb-4 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <h1 className="font-display text-[2.4rem] leading-[1.05] text-[var(--ink)] sm:text-[3rem]">
-            Flight Atlas
+            3D Flight Globe
           </h1>
           <p className="mt-1 text-[15px] text-[var(--ink-secondary)]">
             {confirmedFlights.length > 0
-              ? `Every route flown since ${formatMonthYear(confirmedFlights[0].date)}. Drag to pan, scroll to zoom, or press play.`
-              : 'No flights logged yet. Connect an inbox, calendar link, or upload a ticket.'}
+              ? `Explore ${confirmedFlights.length} flights since ${formatMonthYear(confirmedFlights[0].date)}. Click Fly Timeline to ride along each route.`
+              : 'No flights logged yet.'}
           </p>
         </div>
 
-        {/* Crisp rectangular year filter bar */}
         <div className="flex flex-wrap items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] p-1">
           <button
             type="button"
             onClick={() => onYearFilterChange('all')}
-            className={`rounded px-3 py-1 text-[13px] font-medium transition-colors ${
+            className={`rounded px-3 py-1 text-[13px] font-medium ${
               yearFilter === 'all'
                 ? 'bg-[var(--ink)] text-[var(--bg)]'
                 : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
@@ -503,7 +671,7 @@ export function MapTimelineView({
               key={yr}
               type="button"
               onClick={() => onYearFilterChange(yr)}
-              className={`rounded px-2.5 py-1 font-mono-data text-[13px] font-medium transition-colors ${
+              className={`rounded px-2.5 py-1 font-mono-data text-[13px] font-medium ${
                 yearFilter === yr
                   ? 'bg-[var(--ink)] text-[var(--bg)]'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
@@ -515,7 +683,7 @@ export function MapTimelineView({
         </div>
       </div>
 
-      {/* Telemetry Summary Bar — flat hairline grid */}
+      {/* Telemetry Summary Strip */}
       <div className="editorial-card mb-4 grid grid-cols-2 divide-x divide-y divide-[var(--border)] sm:grid-cols-4 sm:divide-y-0 lg:grid-cols-7">
         {[
           { label: 'Kilometers', value: displayStats.km.toLocaleString(), accent: true },
@@ -526,8 +694,8 @@ export function MapTimelineView({
           { label: 'Airports', value: String(displayStats.airports) },
           { label: 'Countries', value: String(displayStats.countries) },
         ].map((item) => (
-          <div key={item.label} className="px-4 py-3.5">
-            <div className="text-[12px] font-medium uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+          <div key={item.label} className="px-4 py-3">
+            <div className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--ink-muted)]">
               {item.label}
             </div>
             <div
@@ -541,103 +709,133 @@ export function MapTimelineView({
         ))}
       </div>
 
-      {/* Printed-Atlas Interactive Map */}
+      {/* 3D MapLibre Globe Stage */}
       <div className="editorial-card relative overflow-hidden">
-        <div
-          ref={containerRef}
-          className="relative h-[430px] w-full select-none sm:h-[520px] lg:h-[560px]"
-        >
-          <canvas
-            ref={canvasRef}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerLeave={() => {
-              dragRef.current.active = false;
-              setHovered(null);
-            }}
-            onWheel={handleWheel}
-            className="h-full w-full cursor-grab active:cursor-grabbing"
-          />
+        <div className="relative h-[500px] w-full sm:h-[580px] lg:h-[630px]">
+          <div ref={mapContainerRef} className="h-full w-full" />
 
-          {/* Compact Zoom Controls */}
-          <div className="absolute right-3 top-3 flex flex-col overflow-hidden rounded-md border border-[var(--border-strong)] bg-[var(--surface)]">
-            <button
-              type="button"
-              onClick={() => setView((v) => ({ ...v, zoom: Math.min(6, v.zoom * 1.25) }))}
-              className="border-b border-[var(--border)] p-2 text-[var(--ink)] hover:bg-[var(--surface-2)]"
-              title="Zoom in"
-            >
-              <Plus size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setView((v) => ({ ...v, zoom: Math.max(0.9, v.zoom * 0.8) }))}
-              className="border-b border-[var(--border)] p-2 text-[var(--ink)] hover:bg-[var(--surface-2)]"
-              title="Zoom out"
-            >
-              <Minus size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={fitRoutes}
-              className="border-b border-[var(--border)] p-2 text-[var(--ink)] hover:bg-[var(--surface-2)]"
-              title="Fit routes"
-            >
-              <ArrowsOutSimple size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setView({ lon: 20, lat: 22, zoom: 1 })}
-              className="p-2 text-[var(--ink)] hover:bg-[var(--surface-2)]"
-              title="World view"
-            >
-              <Globe size={15} />
-            </button>
+          {/* Top-left Map Style Switcher (Satellite | Atlas | Vector | Night) */}
+          <div className="absolute left-3 top-3 z-10 flex overflow-hidden rounded-md border border-[var(--border-strong)] bg-[var(--surface)] shadow-sm">
+            {GLOBE_STYLE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setMapStyle(opt.id)}
+                className={`border-r border-[var(--border)] px-3 py-1.5 text-[13px] font-medium last:border-r-0 ${
+                  mapStyle === opt.id
+                    ? 'bg-[var(--ink)] text-[var(--bg)]'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)]'
+                }`}
+                title={opt.description}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
 
-          {/* Hover Tooltip */}
-          {hovered && (
-            <div
-              className="pointer-events-none absolute z-20 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-[13px]"
-              style={{
-                left: Math.min(size.w - 190, Math.max(12, hovered.x + 12)),
-                top: Math.max(12, hovered.y - 68),
-              }}
+          {/* Top-right Globe Controls */}
+          <div className="absolute right-3 top-3 z-10 flex flex-col gap-1.5">
+            <button
+              type="button"
+              onClick={() => setFollowPlane((f) => !f)}
+              className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[12px] font-medium shadow-sm ${
+                followPlane
+                  ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                  : 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-2)]'
+              }`}
+              title="Lock camera to fly along with the plane"
             >
-              <div className="font-mono-data font-semibold text-[var(--accent)]">
-                {hovered.airport.iata} · {hovered.airport.city}
+              <NavigationArrow size={14} weight={followPlane ? 'fill' : 'regular'} />
+              <span className="hidden sm:inline">Follow Plane</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setGlobeMode((g) => !g)}
+              className="flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink)] shadow-sm hover:bg-[var(--surface-2)]"
+              title="Toggle 3D Globe / 2D Map"
+            >
+              {globeMode ? <Globe size={14} /> : <MapTrifold size={14} />}
+              <span className="hidden sm:inline">{globeMode ? '3D Globe' : '2D Map'}</span>
+            </button>
+
+            <div className="flex flex-col overflow-hidden rounded-md border border-[var(--border-strong)] bg-[var(--surface)] shadow-sm">
+              <button
+                type="button"
+                onClick={() => mapRef.current?.zoomIn({ duration: 250 })}
+                className="border-b border-[var(--border)] p-1.5 text-[var(--ink)] hover:bg-[var(--surface-2)]"
+                title="Zoom in"
+              >
+                <Plus size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={() => mapRef.current?.zoomOut({ duration: 250 })}
+                className="border-b border-[var(--border)] p-1.5 text-[var(--ink)] hover:bg-[var(--surface-2)]"
+                title="Zoom out"
+              >
+                <Minus size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={fitAllRoutes}
+                className="px-2 py-1.5 text-[11px] font-medium text-[var(--ink)] hover:bg-[var(--surface-2)]"
+                title="Fit entire globe"
+              >
+                All
+              </button>
+            </div>
+          </div>
+
+          {/* Active Flight Overlay Card (inside bottom-left of globe) */}
+          {activeFlight && (
+            <div className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-[92vw] rounded-md border border-[var(--border-strong)] bg-[var(--surface)]/95 px-4 py-2.5 shadow-sm backdrop-blur-sm">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono-data text-[12px]">
+                <span className="font-semibold text-[var(--accent)]">
+                  #{activeLegIndex + 1}/{confirmedFlights.length} · {formatMonthYear(activeFlight.date)}
+                </span>
+                <span className="text-[var(--ink-muted)]">
+                  {activeFlight.distanceKm.toLocaleString()} km
+                </span>
               </div>
-              <div className="text-[12px] text-[var(--ink-secondary)]">
-                {hovered.airport.country} · {hovered.visits} visit{hovered.visits > 1 ? 's' : ''}
+              <div className="mt-0.5 flex flex-wrap items-baseline gap-2.5">
+                <span className="font-mono-data text-[1.15rem] font-semibold text-[var(--ink)]">
+                  {activeFlight.origin} → {activeFlight.destination}
+                </span>
+                <span className="text-[13px] text-[var(--ink-secondary)]">
+                  {activeOrig?.city ?? activeFlight.origin} to{' '}
+                  {activeDest?.city ?? activeFlight.destination}
+                </span>
               </div>
-              <div className="font-mono-data text-[11px] text-[var(--ink-muted)]">
-                First: {formatMonthYear(hovered.firstDate)}
-              </div>
+              {(activeAirline?.name || activeFlight.flightNumber) && (
+                <div className="text-[12px] text-[var(--ink-muted)]">
+                  {[activeAirline?.name || activeFlight.airlineName, activeFlight.flightNumber]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  {activeFlight.durationMinutes ? ` · ${formatDuration(activeFlight.durationMinutes)}` : ''}
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        {/* Bottom Timeline Scrubber Strip */}
-        <div className="flex flex-col gap-3 border-t border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4">
+        {/* Bottom Fly-Along Playback Controls */}
+        <div className="flex flex-col gap-3 border-t border-[var(--border)] bg-[var(--surface)] px-4 py-3 sm:flex-row sm:items-center">
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => {
-                if (confirmedFlights.length === 0) return;
-                if (cursor >= confirmedFlights.length) setCursor(0.01);
-                setPlaying((p) => !p);
-              }}
-              className="btn-accent !px-3 !py-2"
-              aria-label={playing ? 'Pause playback' : 'Play timeline'}
+              onClick={handlePlayPause}
+              className="btn-accent !px-3.5 !py-2"
             >
               {playing ? <Pause size={16} weight="fill" /> : <Play size={16} weight="fill" />}
-              <span className="text-[13px]">{playing ? 'Pause' : 'Play'}</span>
+              <span>{playing ? 'Pause' : 'Fly Timeline'}</span>
             </button>
+
             <button
               type="button"
               onClick={() => {
-                setCursor(confirmedFlights.length > 0 ? 0.01 : 0);
+                setCursor(confirmedFlights.length > 0 ? 0.02 : 0);
+                setFollowPlane(true);
                 setPlaying(true);
               }}
               className="btn-secondary !px-2.5 !py-2"
@@ -646,13 +844,33 @@ export function MapTimelineView({
             >
               <ArrowCounterClockwise size={16} />
             </button>
+
+            <button
+              type="button"
+              onClick={() => stepFlight(-1)}
+              className="btn-secondary !px-2 !py-2"
+              title="Previous flight"
+              aria-label="Previous flight"
+            >
+              <CaretLeft size={16} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => stepFlight(1)}
+              className="btn-secondary !px-2 !py-2"
+              title="Next flight"
+              aria-label="Next flight"
+            >
+              <CaretRight size={16} />
+            </button>
           </div>
 
           <input
             type="range"
             min={0}
             max={Math.max(1, confirmedFlights.length)}
-            step={0.05}
+            step={0.02}
             value={Math.min(cursor, Math.max(1, confirmedFlights.length))}
             onChange={(e) => {
               setPlaying(false);
@@ -662,35 +880,21 @@ export function MapTimelineView({
             aria-label="Flight timeline scrubber"
           />
 
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 sm:justify-end">
-            {activeFlight && (
-              <div className="font-mono-data text-[13px] text-[var(--ink)]">
-                <span className="text-[var(--ink-muted)]">{formatMonthYear(activeFlight.date)}</span>{' '}
-                <strong className="font-semibold text-[var(--accent)]">{activeFlight.origin}</strong>{' '}
-                → <strong className="font-semibold">{activeFlight.destination}</strong>{' '}
-                <span className="text-[var(--ink-secondary)]">
-                  {activeFlight.flightNumber || activeAirline?.name || ''} ·{' '}
-                  {activeFlight.distanceKm.toLocaleString()} km
-                </span>
-              </div>
-            )}
-
-            <div className="flex items-center rounded border border-[var(--border)] p-0.5">
-              {[0.5, 1, 2, 4].map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setSpeed(s)}
-                  className={`rounded-sm px-2 py-0.5 font-mono-data text-[12px] ${
-                    speed === s
-                      ? 'bg-[var(--ink)] text-[var(--bg)]'
-                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  {s}x
-                </button>
-              ))}
-            </div>
+          <div className="flex shrink-0 items-center rounded border border-[var(--border)] p-0.5">
+            {[0.5, 1, 2, 4].map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setSpeed(s)}
+                className={`rounded-sm px-2 py-0.5 font-mono-data text-[12px] ${
+                  speed === s
+                    ? 'bg-[var(--ink)] text-[var(--bg)]'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {s}x
+              </button>
+            ))}
           </div>
         </div>
       </div>

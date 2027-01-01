@@ -211,9 +211,11 @@ export interface PassportStats {
   timeline: CumulativePoint[];
 }
 
+export type GlobeMapStyle = 'satellite' | 'voyager' | 'vector' | 'night';
+
 export interface VideoConfig {
   aspectRatio: '9:16' | '16:9';
-  theme: 'paper' | 'charcoal' | 'atlas';
+  theme: GlobeMapStyle;
   title: string;
   subtitle: string;
   yearFilter: number | 'all';

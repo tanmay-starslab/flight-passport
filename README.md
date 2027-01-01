@@ -28,9 +28,9 @@ Plus zero-login imports:
 ## Design & Features
 
 - **Warm Editorial Atlas UI** — Bone-paper default theme (`#F6F4EF`) paired with optional neutral charcoal dark mode (`#141413`), vermilion route highlights (`#C83E2B`), and `Instrument Serif` / `DM Sans` / `IBM Plex Mono` typography.
-- **Interactive Flight Atlas** — High-DPI `d3-geo` world map with drag/zoom, year filters, chronological playback, and live telemetry (km, miles, air time, flights, trips, airports, countries).
+- **3D Interactive Globe & Fly-Along Airplane** — Powered by **MapLibre GL JS v5** (`projection: globe`) with 4 colorful basemap styles (**Satellite Earth + Cities**, **Carto Voyager Atlas**, **OpenFreeMap Vector**, and **Night Aviation**), antimeridian-safe curved arcs (handles Pacific crossings like `LAX ↔ HND`), a **Follow Plane** fly-along camera, `←`/`→` flight stepping, 3D/2D toggle, and live telemetry.
 - **Digital Passport & Rubber-Ink Stamps** — Distance benchmarks (Earth laps, % to Moon), domestic vs. international split, airline/route breakdowns, hand-stamped SVG airport entries, and one-click **PNG Card** export.
-- **Dual-Format Video Export** — Deterministic 30fps Canvas 2D renderer for **9:16 Vertical (1080×1920)** and **16:9 Horizontal (1920×1080)** in **Paper**, **Charcoal**, and **Atlas** themes with server-side **FFmpeg MP4** encoding (automatic WebM fallback).
+- **3D Globe Video Studio (MP4)** — Live 30fps compositor recording the actual **3D colorful spinning globe with cities and hopping airplane** in **9:16 Vertical (1080×1920)** and **16:9 Horizontal (1920×1080)** with server-side **FFmpeg MP4** encoding (automatic WebM fallback).
 - **Web, PWA, Docker & Future iOS/Android** — Installable manifest, mobile bottom tab bar, `Dockerfile` + `docker-compose.yml`, and `capacitor.config.ts` with `VITE_API_BASE_URL` support.
 
 ---
