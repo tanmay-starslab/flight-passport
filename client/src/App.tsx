@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  FilmStrip,
-  Flashlight,
-  GlobeHemisphereEast,
-  GoogleLogo,
+  AirplaneTilt,
+  Compass,
+  FilmSlate,
   IdentificationCard,
-  UsersThree,
+  Moon,
+  Sun,
+  UserCircle,
   X,
 } from '@phosphor-icons/react';
 import {
@@ -72,7 +73,7 @@ const EMPTY_STATS: PassportStats = {
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('map');
   const [yearFilter, setYearFilter] = useState<number | 'all'>('all');
-  const [blacklight, setBlacklight] = useState<boolean>(false);
+  const [darkMode, setDarkMode] = useState<boolean>(false);
 
   const [flights, setFlights] = useState<FlightRecord[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
@@ -105,14 +106,13 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  // Apply UV blacklight theme attribute to document root
   useEffect(() => {
-    if (blacklight) {
-      document.documentElement.setAttribute('data-theme', 'blacklight');
+    if (darkMode) {
+      document.documentElement.setAttribute('data-theme', 'charcoal');
     } else {
       document.documentElement.removeAttribute('data-theme');
     }
-  }, [blacklight]);
+  }, [darkMode]);
 
   const refreshData = useCallback(
     async (yr: number | 'all' = yearFilter) => {
@@ -137,7 +137,7 @@ export default function App() {
         }
       } catch (err) {
         showToast(
-          err instanceof Error ? err.message : 'Unable to reach FlightPassport backend.',
+          err instanceof Error ? err.message : 'Could not reach the FlightPassport server.',
           'error'
         );
       }
@@ -145,7 +145,6 @@ export default function App() {
     [yearFilter, showToast]
   );
 
-  // Initial load + URL query parameter handling (OAuth redirect return)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab');
@@ -156,7 +155,7 @@ export default function App() {
       setActiveTab('accounts');
     }
     if (connected) {
-      showToast(`Connected ${connected} — ready to sync!`, 'success');
+      showToast(`Connected ${connected}. Ready to sync.`, 'success');
     } else if (errorParam) {
       showToast(errorParam, 'error');
     }
@@ -179,174 +178,170 @@ export default function App() {
   async function handleSaveFlight(payload: Partial<FlightRecord>, existingId?: string) {
     if (existingId) {
       await updateFlight(existingId, payload);
-      showToast('Flight leg updated.', 'success');
+      showToast('Flight updated.', 'success');
     } else {
       await createFlight(payload);
-      showToast('Flight leg added to passport.', 'success');
+      showToast('Flight added to logbook.', 'success');
     }
     await refreshData(yearFilter);
   }
 
-  const navItems: Array<{ id: NavTab; label: string; icon: typeof GlobeHemisphereEast }> = [
-    { id: 'map', label: 'Map', icon: GlobeHemisphereEast },
+  const navItems: Array<{ id: NavTab; label: string; icon: typeof Compass }> = [
+    { id: 'map', label: 'Map', icon: Compass },
     { id: 'passport', label: 'Passport', icon: IdentificationCard },
-    { id: 'video', label: 'Video Studio', icon: FilmStrip },
-    { id: 'accounts', label: 'Accounts & Data', icon: UsersThree },
+    { id: 'video', label: 'Video', icon: FilmSlate },
+    { id: 'accounts', label: 'Accounts', icon: UserCircle },
   ];
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-[var(--bg-obsidian)] text-[var(--text-primary)]">
-      {/* Subtle fixed SVG grain overlay */}
-      <div className="grain-overlay" aria-hidden="true" />
-
-      {/* Floating Fluid Island Top Navigation */}
-      <header className="sticky top-0 z-40 px-3 pt-3 sm:px-6 sm:pt-4">
-        <nav className="mx-auto flex max-w-5xl items-center justify-between gap-2 rounded-full border border-white/12 bg-[#0B101B]/80 px-3 py-2 shadow-[0_12px_40px_rgba(0,0,0,0.55)] backdrop-blur-2xl sm:px-4">
-          {/* Brand Mark */}
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
+      {/* Architectural Top Navigation Bar — zero pills, crisp hairline underline tabs */}
+      <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--surface)]">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <button
             type="button"
             onClick={() => setActiveTab('map')}
-            className="flex shrink-0 items-center gap-2.5 pl-1 text-left"
+            className="flex shrink-0 items-center gap-2.5 text-left"
           >
-            <svg
-              viewBox="0 0 32 32"
-              className="h-7 w-7 shrink-0"
-              aria-hidden="true"
-            >
-              <circle
-                cx="16"
-                cy="16"
-                r="14"
-                fill="none"
-                stroke={blacklight ? '#22D3EE' : '#F5B041'}
-                strokeWidth="1.5"
-                opacity="0.7"
-              />
-              <path
-                d="M7 19.5C12 12 20 10.5 25 11.5L18.5 16.5L21 21L15.5 18L11 22L12.5 17.5L7 19.5Z"
-                fill={blacklight ? '#E879F9' : '#38BDF8'}
-              />
-            </svg>
-            <span className="hidden font-display text-sm font-bold tracking-tight text-white sm:inline">
+            <AirplaneTilt size={22} weight="regular" className="text-[var(--accent)]" />
+            <span className="font-display text-[1.6rem] leading-none text-[var(--ink)]">
               FlightPassport
             </span>
           </button>
 
-          {/* 4 Navigation Pills (desktop) */}
-          <div className="hidden items-center gap-1 rounded-full bg-white/[0.04] p-1 md:flex">
+          {/* Desktop horizontal underline navigation */}
+          <nav
+            className="hidden h-full items-center gap-8 md:flex"
+            aria-label="Primary Navigation"
+          >
             {navItems.map((item) => {
-              const Icon = item.icon;
               const active = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ease-aviation ${
+                  className={`relative flex h-full items-center text-[15px] font-medium transition-colors ${
                     active
-                      ? 'bg-[#F5B041] text-[#06090F] shadow-sm'
-                      : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
+                      ? 'text-[var(--ink)]'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <Icon size={15} weight={active ? 'regular' : 'light'} />
-                  <span>{item.label}</span>
+                  {item.label}
+                  {active && (
+                    <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--accent)]" />
+                  )}
                 </button>
               );
             })}
-          </div>
+          </nav>
 
-          {/* Right Utility Pills: UV Blacklight + Connected Accounts Count */}
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setBlacklight((b) => !b)}
-              title="Toggle UV Blacklight Mode"
-              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition ${
-                blacklight
-                  ? 'border-cyan-400/50 bg-cyan-400/15 text-cyan-200 shadow-[0_0_20px_rgba(34,211,238,0.28)]'
-                  : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08] hover:text-white'
-              }`}
-            >
-              <Flashlight size={15} weight="light" />
-              <span className="hidden lg:inline">UV</span>
-            </button>
-
+          {/* Right controls — crisp rectangular buttons */}
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setActiveTab('accounts')}
-              title="Connected Google Accounts"
-              className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1.5 font-mono-telemetry text-xs text-slate-200 transition hover:bg-white/[0.08]"
+              className="btn-secondary !py-1.5 !text-[13px]"
+              title="Connected accounts"
             >
-              <GoogleLogo size={14} weight="bold" className="text-[#38BDF8]" />
-              <span>{accounts.length}</span>
+              <span className="font-mono-data">{accounts.length}</span>
+              <span className="hidden sm:inline">connected</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              className="btn-secondary !px-2.5 !py-1.5"
+              title={darkMode ? 'Switch to light paper theme' : 'Switch to dark charcoal theme'}
+              aria-label="Toggle theme"
+            >
+              {darkMode ? <Sun size={16} /> : <Moon size={16} />}
             </button>
           </div>
-        </nav>
+        </div>
       </header>
 
-      {/* Dismissible Demo Mode Banner */}
+      {/* Quiet hairline notice when viewing sample data */}
       {isDemoActive && !demoBannerDismissed && (
-        <div className="mx-auto mt-2.5 max-w-5xl px-4 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F5B041]/25 bg-[#F5B041]/10 px-4 py-2 text-xs text-amber-100 backdrop-blur-md sm:rounded-full sm:py-1.5">
-            <span className="truncate">
-              Previewing sample May 2022–2026 journey for{' '}
-              <strong>{settings.passengerNames[0] || 'Tanmay Singh'}</strong> • Connect Gmail &amp;
-              Calendar to import your real flights
+        <div className="border-b border-[var(--border)] bg-[var(--surface-2)]">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-[14px] text-[var(--ink-secondary)] sm:px-6 lg:px-8">
+            <span>
+              Showing sample flights for{' '}
+              <strong className="font-medium text-[var(--ink)]">
+                {settings.passengerNames[0] || 'Tanmay Singh'}
+              </strong>{' '}
+              (May 2022–2026). Connect an email inbox, calendar link, or upload tickets to load your
+              own history.
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => setActiveTab('accounts')}
-                className="rounded-full bg-[#F5B041] px-3 py-0.5 text-[11px] font-bold text-[#06090F] transition hover:brightness-110"
+                className="font-medium text-[var(--accent)] underline underline-offset-4 hover:opacity-80"
               >
-                Connect Accounts
+                Connect accounts
               </button>
               <button
                 type="button"
                 onClick={() => setDemoBannerDismissed(true)}
-                className="rounded-full p-0.5 text-amber-200/80 hover:text-white"
-                aria-label="Dismiss demo notice"
+                className="p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                aria-label="Dismiss notice"
               >
-                <X size={14} />
+                <X size={16} />
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Notification Toast */}
+      {/* Toast message */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-md">
+        <div className="fixed bottom-20 right-4 z-50 max-w-md md:bottom-6 md:right-6">
           <div
-            className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-xs font-medium shadow-2xl backdrop-blur-xl ${
-              toast.tone === 'error'
-                ? 'border-rose-500/40 bg-rose-950/90 text-rose-100'
-                : toast.tone === 'success'
-                ? 'border-emerald-400/40 bg-emerald-950/90 text-emerald-100'
-                : 'border-white/15 bg-[#0B101B]/95 text-slate-100'
-            }`}
+            className="flex items-center gap-3 rounded-md border px-4 py-3 text-[14px] font-medium"
+            style={{
+              backgroundColor:
+                toast.tone === 'error'
+                  ? 'var(--accent-soft)'
+                  : toast.tone === 'success'
+                  ? 'var(--ok-bg)'
+                  : 'var(--surface)',
+              borderColor:
+                toast.tone === 'error'
+                  ? 'var(--accent)'
+                  : toast.tone === 'success'
+                  ? 'var(--ok-ink)'
+                  : 'var(--border-strong)',
+              color:
+                toast.tone === 'error'
+                  ? 'var(--accent)'
+                  : toast.tone === 'success'
+                  ? 'var(--ok-ink)'
+                  : 'var(--ink)',
+            }}
           >
             <span>{toast.message}</span>
             <button
               type="button"
               onClick={() => setToast(null)}
-              className="rounded-full p-0.5 opacity-70 hover:opacity-100"
+              className="opacity-70 hover:opacity-100"
+              aria-label="Close notification"
             >
-              <X size={14} />
+              <X size={15} />
             </button>
           </div>
         </div>
       )}
 
-      {/* Active View */}
-      <main className="relative z-10 pb-24 md:pb-0">
+      {/* Main Content */}
+      <main className="pb-20 md:pb-0">
         {activeTab === 'map' && (
           <MapTimelineView
             flights={flights}
             allYears={allYears}
             yearFilter={yearFilter}
             onYearFilterChange={handleYearFilterChange}
-            blacklight={blacklight}
+            darkMode={darkMode}
           />
         )}
 
@@ -354,11 +349,11 @@ export default function App() {
           <PassportView
             flights={flights}
             settings={settings}
+            stats={stats}
             allYears={allYears}
             yearFilter={yearFilter}
             onYearFilterChange={handleYearFilterChange}
-            blacklight={blacklight}
-            onToggleBlacklight={() => setBlacklight((b) => !b)}
+            darkMode={darkMode}
           />
         )}
 
@@ -368,7 +363,7 @@ export default function App() {
             settings={settings}
             allYears={allYears}
             oauthStatus={oauthStatus}
-            blacklight={blacklight}
+            darkMode={darkMode}
           />
         )}
 
@@ -392,13 +387,13 @@ export default function App() {
         )}
       </main>
 
-      {/* Fixed Mobile Bottom Tab Bar (PWA / iOS / Android friendly) */}
+      {/* Mobile Bottom Tab Bar */}
       <nav
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#06090F]/90 backdrop-blur-2xl md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] md:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         aria-label="Mobile Navigation"
       >
-        <div className="grid grid-cols-4 px-2 py-1.5">
+        <div className="grid grid-cols-4">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -407,19 +402,22 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold transition ${
-                  active ? 'text-[#F5B041]' : 'text-slate-400'
+                className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[12px] font-medium ${
+                  active ? 'text-[var(--ink)]' : 'text-[var(--ink-muted)]'
                 }`}
               >
-                <Icon size={19} weight={active ? 'fill' : 'light'} />
-                <span>{item.id === 'accounts' ? 'Sync' : item.id === 'video' ? 'Video' : item.label}</span>
+                {active && (
+                  <span className="absolute inset-x-4 top-0 h-[2px] bg-[var(--accent)]" />
+                )}
+                <Icon size={20} weight={active ? 'fill' : 'regular'} />
+                <span>{item.label}</span>
               </button>
             );
           })}
         </div>
       </nav>
 
-      {/* Manual Add/Edit Flight Modal */}
+      {/* Add / Edit Flight Modal */}
       <FlightModal
         open={modalOpen}
         flight={editingFlight}

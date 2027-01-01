@@ -9,98 +9,74 @@ import type { Airport, FlightRecord, PassportStats, VideoConfig } from '@shared/
 const WORLD_COUNTRIES = feature(worldAtlas as any, (worldAtlas as any).objects.countries) as any;
 const GRATICULE = geoGraticule10();
 
-const INTRO_SECONDS = 1.8;
-const OUTRO_SECONDS = 3.2;
+const INTRO_SECONDS = 1.6;
+const OUTRO_SECONDS = 3.0;
 
 interface ThemePalette {
   bg: string;
-  bgGlow: string;
   land: string;
   landStroke: string;
   graticule: string;
   completedArc: string;
   activeArc: string;
-  activeHead: string;
   planeFill: string;
   airportDot: string;
   airportStroke: string;
-  hudBg: string;
-  hudBorder: string;
-  hudInnerBorder: string;
+  cardBg: string;
+  cardBorder: string;
   text: string;
   muted: string;
   accent: string;
-  secondary: string;
-  isDark: boolean;
-  isBlacklight: boolean;
 }
 
 const THEMES: Record<VideoConfig['theme'], ThemePalette> = {
-  midnight: {
-    bg: '#05080F',
-    bgGlow: 'rgba(26, 54, 104, 0.34)',
-    land: '#111A2B',
-    landStroke: 'rgba(148, 163, 184, 0.20)',
-    graticule: 'rgba(56, 189, 248, 0.065)',
-    completedArc: '#F5B041',
-    activeArc: '#38BDF8',
-    activeHead: '#FFFFFF',
-    planeFill: '#F4F7FB',
-    airportDot: '#F5B041',
-    airportStroke: '#05080F',
-    hudBg: 'rgba(11, 16, 27, 0.88)',
-    hudBorder: 'rgba(255, 255, 255, 0.14)',
-    hudInnerBorder: 'rgba(255, 255, 255, 0.07)',
-    text: '#F4F7FB',
-    muted: '#94A3B8',
-    accent: '#F5B041',
-    secondary: '#38BDF8',
-    isDark: true,
-    isBlacklight: false,
-  },
-  blacklight: {
-    bg: '#04030D',
-    bgGlow: 'rgba(88, 28, 135, 0.38)',
-    land: '#100B2A',
-    landStroke: 'rgba(129, 140, 248, 0.32)',
-    graticule: 'rgba(34, 211, 238, 0.09)',
-    completedArc: '#E879F9',
-    activeArc: '#22D3EE',
-    activeHead: '#FFFFFF',
-    planeFill: '#22D3EE',
-    airportDot: '#22D3EE',
-    airportStroke: '#04030D',
-    hudBg: 'rgba(10, 8, 26, 0.90)',
-    hudBorder: 'rgba(129, 140, 248, 0.36)',
-    hudInnerBorder: 'rgba(34, 211, 238, 0.16)',
-    text: '#F4F7FB',
-    muted: '#A5B4FC',
-    accent: '#22D3EE',
-    secondary: '#E879F9',
-    isDark: true,
-    isBlacklight: true,
-  },
   paper: {
-    bg: '#F6F1E7',
-    bgGlow: 'rgba(217, 72, 59, 0.06)',
-    land: '#E5DCCB',
-    landStroke: 'rgba(24, 34, 48, 0.18)',
-    graticule: 'rgba(24, 34, 48, 0.07)',
-    completedArc: 'rgba(24, 34, 48, 0.48)',
-    activeArc: '#D9483B',
-    activeHead: '#182230',
-    planeFill: '#D9483B',
-    airportDot: '#182230',
-    airportStroke: '#F6F1E7',
-    hudBg: 'rgba(255, 252, 246, 0.92)',
-    hudBorder: 'rgba(24, 34, 48, 0.15)',
-    hudInnerBorder: 'rgba(24, 34, 48, 0.06)',
-    text: '#182230',
-    muted: '#5A6577',
-    accent: '#D9483B',
-    secondary: '#182230',
-    isDark: false,
-    isBlacklight: false,
+    bg: '#EAE5D9',
+    land: '#FAF8F4',
+    landStroke: '#CFC9BD',
+    graticule: 'rgba(22, 22, 20, 0.06)',
+    completedArc: 'rgba(22, 22, 20, 0.42)',
+    activeArc: '#C83E2B',
+    planeFill: '#C83E2B',
+    airportDot: '#161614',
+    airportStroke: '#FAF8F4',
+    cardBg: 'rgba(255, 255, 255, 0.94)',
+    cardBorder: '#CFC9BD',
+    text: '#161614',
+    muted: '#66625A',
+    accent: '#C83E2B',
+  },
+  charcoal: {
+    bg: '#141413',
+    land: '#222220',
+    landStroke: '#383834',
+    graticule: 'rgba(242, 239, 233, 0.05)',
+    completedArc: 'rgba(242, 239, 233, 0.42)',
+    activeArc: '#E0523E',
+    planeFill: '#E0523E',
+    airportDot: '#F2EFE9',
+    airportStroke: '#141413',
+    cardBg: 'rgba(28, 28, 26, 0.94)',
+    cardBorder: '#3B3B36',
+    text: '#F2EFE9',
+    muted: '#9C988F',
+    accent: '#E0523E',
+  },
+  atlas: {
+    bg: '#DCE3DD',
+    land: '#F7F8F5',
+    landStroke: '#BDC7BE',
+    graticule: 'rgba(30, 58, 47, 0.07)',
+    completedArc: 'rgba(30, 58, 47, 0.46)',
+    activeArc: '#C83E2B',
+    planeFill: '#C83E2B',
+    airportDot: '#1E3A2F',
+    airportStroke: '#F7F8F5',
+    cardBg: 'rgba(250, 251, 248, 0.94)',
+    cardBorder: '#B9C4BA',
+    text: '#1A2B24',
+    muted: '#52635B',
+    accent: '#C83E2B',
   },
 };
 
@@ -136,25 +112,7 @@ function formatNum(n: number): string {
   return Math.round(n).toLocaleString('en-US');
 }
 
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-): void {
-  const radius = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
-  ctx.closePath();
-}
-
-function drawDoubleBezelCard(
+function drawRectCard(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -163,45 +121,15 @@ function drawDoubleBezelCard(
   r: number,
   palette: ThemePalette
 ): void {
-  // Outer bezel
   ctx.save();
-  drawRoundedRect(ctx, x, y, w, h, r);
-  ctx.fillStyle = palette.isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(24, 34, 48, 0.04)';
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.fillStyle = palette.cardBg;
   ctx.fill();
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = palette.hudBorder;
-  ctx.stroke();
-
-  // Inner core
-  const pad = 6;
-  drawRoundedRect(ctx, x + pad, y + pad, w - pad * 2, h - pad * 2, Math.max(8, r - pad));
-  ctx.fillStyle = palette.hudBg;
-  ctx.fill();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = palette.hudInnerBorder;
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = palette.cardBorder;
   ctx.stroke();
   ctx.restore();
-}
-
-function buildPartialGeodesic(
-  from: [number, number],
-  to: [number, number],
-  progress: number
-): { line: GeoJSON.LineString; head: [number, number]; angleRad: number } {
-  const interp = geoInterpolate(from, to);
-  const p = clamp(progress, 0.001, 1);
-  const steps = Math.max(8, Math.round(48 * p));
-  const coords: [number, number][] = [];
-  for (let i = 0; i <= steps; i++) {
-    coords.push(interp((i / steps) * p));
-  }
-  const head = interp(p);
-  const tail = interp(Math.max(0, p - 0.025));
-  return {
-    line: { type: 'LineString', coordinates: coords },
-    head,
-    angleRad: Math.atan2(head[1] - tail[1], head[0] - tail[0]),
-  };
 }
 
 function drawAirplaneGlyph(
@@ -210,19 +138,13 @@ function drawAirplaneGlyph(
   y: number,
   angleRad: number,
   size: number,
-  fill: string,
-  glowColor?: string
+  fill: string
 ): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angleRad);
-  if (glowColor) {
-    ctx.shadowColor = glowColor;
-    ctx.shadowBlur = 16;
-  }
   ctx.fillStyle = fill;
   ctx.beginPath();
-  // Sleek delta jet pointing +X
   ctx.moveTo(size * 1.15, 0);
   ctx.lineTo(size * 0.25, -size * 0.26);
   ctx.lineTo(-size * 0.25, -size * 1.05);
@@ -261,11 +183,10 @@ function getLegCamera(
   const midLon = (orig.lon + dest.lon) / 2;
   const midLat = (orig.lat + dest.lat) / 2;
   const baseDim = isPortrait ? width : height;
-  // Tighter zoom for domestic hops, wider for long-haul
   const clampedDist = clamp(distKm, 350, 12000);
   const factor = 1 - (Math.log(clampedDist) - Math.log(350)) / (Math.log(12000) - Math.log(350));
-  const minScale = isPortrait ? baseDim * 0.34 : baseDim * 0.40;
-  const maxScale = isPortrait ? baseDim * 0.92 : baseDim * 1.05;
+  const minScale = isPortrait ? baseDim * 0.34 : baseDim * 0.42;
+  const maxScale = isPortrait ? baseDim * 0.92 : baseDim * 1.08;
   return {
     lon: midLon,
     lat: midLat,
@@ -308,10 +229,13 @@ function getNetworkCamera(
 
   const safeW = width * 0.78;
   const safeH = isPortrait ? height * 0.44 : height * 0.56;
-  // Approximate NaturalEarth1 radian scaling
   const scaleLon = (safeW * 180) / (Math.PI * spanLon * 0.92);
   const scaleLat = (safeH * 180) / (Math.PI * spanLat * 1.05);
-  const scale = clamp(Math.min(scaleLon, scaleLat), (isPortrait ? width : height) * 0.24, (isPortrait ? width : height) * 0.85);
+  const scale = clamp(
+    Math.min(scaleLon, scaleLat),
+    (isPortrait ? width : height) * 0.24,
+    (isPortrait ? width : height) * 0.85
+  );
 
   return {
     lon: (minLon + maxLon) / 2,
@@ -336,24 +260,22 @@ export function renderVideoFrame(
   rawFlights: FlightRecord[],
   fullStats: PassportStats
 ): void {
-  const palette = THEMES[config.theme] ?? THEMES.midnight;
+  const palette = THEMES[config.theme] ?? THEMES.paper;
   const isPortrait = config.aspectRatio === '9:16' || canvasHeight > canvasWidth;
-  // Always lay out in canonical full-res coordinates so preview & MP4 export are 100% pixel-identical
   const width = isPortrait ? 1080 : 1920;
   const height = isPortrait ? 1920 : 1080;
-  const scaleX = canvasWidth / width;
-  const scaleY = canvasHeight / height;
 
   ctx.save();
-  ctx.scale(scaleX, scaleY);
+  ctx.scale(canvasWidth / width, canvasHeight / height);
 
   const flights = [...rawFlights]
     .filter((f) => f.status !== 'cancelled')
     .sort((a, b) => a.date.localeCompare(b.date));
 
-  const stats = fullStats.timeline.length === flights.length
-    ? fullStats
-    : computePassportStats(flights, config.yearFilter);
+  const stats =
+    fullStats.timeline.length === flights.length
+      ? fullStats
+      : computePassportStats(flights, config.yearFilter);
 
   const totalDur = getTotalDurationSeconds(config, flights.length);
   const tSec = clamp(elapsedSeconds, 0, totalDur);
@@ -362,48 +284,13 @@ export function renderVideoFrame(
   const isIntro = tSec < INTRO_SECONDS;
   const isOutro = tSec >= INTRO_SECONDS + flightWindow;
 
-  // Map center sits inside the breathing zone between top header and bottom HUD
   const mapCenterX = width / 2;
   const mapCenterY = isPortrait ? height * 0.48 : height * 0.47;
 
-  // 1. Background & atmosphere glow
-  ctx.save();
+  // Flat clean atlas background — zero glow, zero blur
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, width, height);
 
-  const radGrad = ctx.createRadialGradient(
-    mapCenterX,
-    mapCenterY,
-    width * 0.05,
-    mapCenterX,
-    mapCenterY,
-    Math.max(width, height) * 0.68
-  );
-  radGrad.addColorStop(0, palette.bgGlow);
-  radGrad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = radGrad;
-  ctx.fillRect(0, 0, width, height);
-
-  // Subtle UV grid watermarks in blacklight theme
-  if (palette.isBlacklight) {
-    ctx.strokeStyle = 'rgba(129, 140, 248, 0.06)';
-    ctx.lineWidth = 1;
-    const step = isPortrait ? 90 : 110;
-    for (let x = step; x < width; x += step) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-      ctx.stroke();
-    }
-    for (let y = step; y < height; y += step) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
-    }
-  }
-
-  // 2. Compute camera & active flight state
   const networkCam = getNetworkCamera(flights, width, height, isPortrait);
   let activeIdx = -1;
   let legProgress = 0;
@@ -422,7 +309,7 @@ export function renderVideoFrame(
       camera = {
         lon: lerp(networkCam.lon, firstCam.lon, p),
         lat: lerp(networkCam.lat, firstCam.lat, p),
-        scale: lerp(networkCam.scale * 0.86, firstCam.scale, p),
+        scale: lerp(networkCam.scale * 0.88, firstCam.scale, p),
       };
     } else if (!isOutro) {
       const flightElapsed = tSec - INTRO_SECONDS;
@@ -459,7 +346,7 @@ export function renderVideoFrame(
       };
     } else {
       const outroElapsed = tSec - (INTRO_SECONDS + flightWindow);
-      const pullBack = easeInOutCubic(clamp(outroElapsed / 1.15, 0, 1));
+      const pullBack = easeInOutCubic(clamp(outroElapsed / 1.1, 0, 1));
       const lastFlight = flights[flights.length - 1];
       const lOrig = getAirport(lastFlight.origin);
       const lDest = getAirport(lastFlight.destination);
@@ -476,14 +363,14 @@ export function renderVideoFrame(
     }
   }
 
-  // 3. Draw world map
   const projection = makeProjection(camera, mapCenterX, mapCenterY);
   const pathGen = geoPath(projection, ctx);
 
+  // Graticule & landmasses
   ctx.beginPath();
   pathGen(GRATICULE);
   ctx.strokeStyle = palette.graticule;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1.2;
   ctx.stroke();
 
   ctx.beginPath();
@@ -491,10 +378,9 @@ export function renderVideoFrame(
   ctx.fillStyle = palette.land;
   ctx.fill();
   ctx.strokeStyle = palette.landStroke;
-  ctx.lineWidth = 1.1;
+  ctx.lineWidth = 1.4;
   ctx.stroke();
 
-  // 4. Draw completed & active flight arcs
   const completedEndIdx = isIntro ? -1 : isOutro ? flights.length - 1 : activeIdx - 1;
   const visitedAirportCodes = new Set<string>();
 
@@ -506,7 +392,6 @@ export function renderVideoFrame(
     visitedAirportCodes.add(orig.iata);
     visitedAirportCodes.add(dest.iata);
 
-    ctx.save();
     ctx.beginPath();
     pathGen({
       type: 'LineString',
@@ -516,34 +401,24 @@ export function renderVideoFrame(
       ],
     });
     ctx.strokeStyle = palette.completedArc;
-    ctx.globalAlpha = isOutro ? 0.72 : 0.42;
-    ctx.lineWidth = isOutro ? 2.8 : 2.2;
-    if (palette.isBlacklight || isOutro) {
-      ctx.shadowColor = palette.completedArc;
-      ctx.shadowBlur = isOutro ? 10 : 6;
-    }
+    ctx.lineWidth = isOutro ? 3.2 : 2.5;
     ctx.stroke();
-    ctx.restore();
   }
 
-  // Visited airport dots
   for (const code of visitedAirportCodes) {
     const ap = getAirport(code);
     if (!ap) continue;
     const pt = projection([ap.lon, ap.lat]);
     if (!pt) continue;
-    ctx.save();
     ctx.beginPath();
-    ctx.arc(pt[0], pt[1], isOutro ? 5 : 4, 0, Math.PI * 2);
+    ctx.arc(pt[0], pt[1], isOutro ? 6 : 5, 0, Math.PI * 2);
     ctx.fillStyle = palette.airportDot;
     ctx.fill();
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 2;
     ctx.strokeStyle = palette.airportStroke;
     ctx.stroke();
-    ctx.restore();
   }
 
-  // Active animated leg
   let activeFlight: FlightRecord | undefined;
   if (activeIdx >= 0 && activeIdx < flights.length && !isIntro && !isOutro) {
     activeFlight = flights[activeIdx];
@@ -551,15 +426,14 @@ export function renderVideoFrame(
     const dest = getAirport(activeFlight.destination);
     if (orig && dest) {
       const easedArc = easeInOutCubic(legProgress);
-      const { line, head } = buildPartialGeodesic(
-        [orig.lon, orig.lat],
-        [dest.lon, dest.lat],
-        easedArc
-      );
+      const interp = geoInterpolate([orig.lon, orig.lat], [dest.lon, dest.lat]);
+      const steps = Math.max(10, Math.round(48 * easedArc));
+      const coords: [number, number][] = [];
+      for (let i = 0; i <= steps; i++) coords.push(interp((i / steps) * easedArc));
 
-      // Subtle dashed full route preview
+      // Dashed preview
       ctx.save();
-      ctx.setLineDash([6, 8]);
+      ctx.setLineDash([8, 10]);
       ctx.beginPath();
       pathGen({
         type: 'LineString',
@@ -569,131 +443,78 @@ export function renderVideoFrame(
         ],
       });
       ctx.strokeStyle = palette.activeArc;
-      ctx.globalAlpha = 0.25;
-      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = 2.4;
       ctx.stroke();
       ctx.restore();
 
-      // Active contrail glow
-      ctx.save();
+      // Active arc
       ctx.beginPath();
-      pathGen(line);
+      pathGen({ type: 'LineString', coordinates: coords });
       ctx.strokeStyle = palette.activeArc;
-      ctx.lineWidth = 4.5;
+      ctx.lineWidth = 5;
       ctx.lineCap = 'round';
-      ctx.shadowColor = palette.activeArc;
-      ctx.shadowBlur = 18;
       ctx.stroke();
-      ctx.restore();
 
-      // Origin & destination pulsing rings
       const pOrig = projection([orig.lon, orig.lat]);
       const pDest = projection([dest.lon, dest.lat]);
-      const pHead = projection(head);
-      const pTail = projection(
-        geoInterpolate([orig.lon, orig.lat], [dest.lon, dest.lat])(Math.max(0, easedArc - 0.03))
-      );
+      const pHead = projection(interp(easedArc));
+      const pTail = projection(interp(Math.max(0, easedArc - 0.03)));
 
       for (const [pt, code, isDest] of [
         [pOrig, orig.iata, false],
         [pDest, dest.iata, true],
       ] as const) {
         if (!pt) continue;
-        const pulseRadius = 10 + ((legProgress * 18) % 14);
-        ctx.save();
         ctx.beginPath();
-        ctx.arc(pt[0], pt[1], pulseRadius, 0, Math.PI * 2);
-        ctx.strokeStyle = isDest ? palette.activeArc : palette.accent;
-        ctx.globalAlpha = 0.45 * (1 - ((legProgress * 18) % 14) / 14);
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.restore();
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(pt[0], pt[1], 6, 0, Math.PI * 2);
-        ctx.fillStyle = isDest ? palette.activeArc : palette.accent;
+        ctx.arc(pt[0], pt[1], 7, 0, Math.PI * 2);
+        ctx.fillStyle = isDest ? palette.activeArc : palette.airportDot;
         ctx.fill();
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.5;
         ctx.strokeStyle = palette.airportStroke;
         ctx.stroke();
-        ctx.restore();
 
         if (config.showLabels) {
-          ctx.save();
-          ctx.font = `600 ${isPortrait ? 24 : 20}px "JetBrains Mono", monospace`;
+          ctx.font = `600 ${isPortrait ? 24 : 20}px "IBM Plex Mono", monospace`;
           ctx.textAlign = 'center';
-          ctx.fillStyle = palette.text;
-          ctx.shadowColor = palette.isDark ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.9)';
-          ctx.shadowBlur = 8;
-          ctx.fillText(code, pt[0], pt[1] - 16);
-          ctx.restore();
+          ctx.fillStyle = isDest ? palette.activeArc : palette.text;
+          ctx.fillText(code, pt[0], pt[1] - 18);
         }
       }
 
       if (pHead && pTail) {
-        const screenAngle = Math.atan2(pHead[1] - pTail[1], pHead[0] - pTail[0]);
-        drawAirplaneGlyph(
-          ctx,
-          pHead[0],
-          pHead[1],
-          screenAngle,
-          isPortrait ? 15 : 13,
-          palette.planeFill,
-          palette.activeArc
-        );
+        const angle = Math.atan2(pHead[1] - pTail[1], pHead[0] - pTail[0]);
+        drawAirplaneGlyph(ctx, pHead[0], pHead[1], angle, isPortrait ? 16 : 14, palette.planeFill);
       }
     }
   }
 
-  // 5. Top Header Overlay
-  const margin = isPortrait ? 56 : 64;
-  const headerY = isPortrait ? 72 : 48;
+  // Editorial Header
+  const margin = isPortrait ? 60 : 68;
+  const headerY = isPortrait ? 78 : 54;
+  const headerX = isPortrait ? width / 2 : margin;
+  const maxHeaderW = isPortrait ? width - margin * 2 : width - margin * 2 - 580;
 
   ctx.save();
-  if (isIntro) {
-    ctx.globalAlpha = easeOutCubic(clamp(tSec / 0.7, 0, 1));
-  }
-  ctx.font = `600 ${isPortrait ? 22 : 18}px "JetBrains Mono", monospace`;
-  ctx.fillStyle = palette.accent;
+  if (isIntro) ctx.globalAlpha = easeOutCubic(clamp(tSec / 0.65, 0, 1));
   ctx.textAlign = isPortrait ? 'center' : 'left';
-  const headerX = isPortrait ? width / 2 : margin;
-  ctx.fillText('FLIGHTPASSPORT • RECAP', headerX, headerY);
+  ctx.font = `600 ${isPortrait ? 20 : 17}px "IBM Plex Mono", monospace`;
+  ctx.fillStyle = palette.accent;
+  ctx.fillText('FLIGHT LOG', headerX, headerY);
 
-  ctx.font = `800 ${isPortrait ? 56 : 44}px "Syne", sans-serif`;
+  ctx.font = `400 ${isPortrait ? 82 : 68}px "Instrument Serif", Georgia, serif`;
   ctx.fillStyle = palette.text;
-  const maxHeaderW = isPortrait ? width - margin * 2 : width - margin * 2 - 580;
-  ctx.fillText(
-    config.title || 'FLIGHT PASSPORT',
-    headerX,
-    headerY + (isPortrait ? 62 : 50),
-    maxHeaderW
-  );
+  ctx.fillText(config.title || 'Flight Passport', headerX, headerY + (isPortrait ? 78 : 64), maxHeaderW);
 
-  ctx.font = `500 ${isPortrait ? 24 : 20}px "Plus Jakarta Sans", sans-serif`;
+  ctx.font = `500 ${isPortrait ? 24 : 20}px "DM Sans", sans-serif`;
   ctx.fillStyle = palette.muted;
-  ctx.fillText(
-    config.subtitle || 'PERSONAL JOURNEY',
-    headerX,
-    headerY + (isPortrait ? 98 : 80),
-    maxHeaderW
-  );
+  ctx.fillText(config.subtitle || 'May 2022 – Present', headerX, headerY + (isPortrait ? 116 : 96), maxHeaderW);
   ctx.restore();
 
-  // 6. Cumulative telemetry interpolation
-  const emptyCounts = {
-    km: 0,
-    miles: 0,
-    duration: 0,
-    flights: 0,
-    trips: 0,
-    airports: 0,
-    countries: 0,
-  };
-
-  let displayCounts = emptyCounts;
+  // Counters
+  let counts = { km: 0, miles: 0, duration: 0, flights: 0, trips: 0, airports: 0, countries: 0 };
   if (isOutro) {
-    displayCounts = {
+    counts = {
       km: stats.totalKm,
       miles: stats.totalMiles,
       duration: stats.totalDurationMinutes,
@@ -705,19 +526,19 @@ export function renderVideoFrame(
   } else if (!isIntro && activeIdx >= 0 && stats.timeline.length > activeIdx) {
     const prevPt = activeIdx > 0 ? stats.timeline[activeIdx - 1] : undefined;
     const currPt = stats.timeline[activeIdx];
-    const smoothU = easeOutCubic(legProgress);
-    displayCounts = {
-      km: lerp(prevPt?.cumulativeKm ?? 0, currPt.cumulativeKm, smoothU),
-      miles: lerp(prevPt?.cumulativeMiles ?? 0, currPt.cumulativeMiles, smoothU),
-      duration: lerp(prevPt?.cumulativeDurationMinutes ?? 0, currPt.cumulativeDurationMinutes, smoothU),
-      flights: Math.round(lerp(prevPt?.cumulativeFlights ?? 0, currPt.cumulativeFlights, Math.min(1, smoothU * 1.4))),
-      trips: Math.round(lerp(prevPt?.cumulativeTrips ?? 0, currPt.cumulativeTrips, Math.min(1, smoothU * 1.4))),
-      airports: Math.round(lerp(prevPt?.cumulativeAirports ?? 0, currPt.cumulativeAirports, Math.min(1, smoothU * 1.3))),
-      countries: Math.round(lerp(prevPt?.cumulativeCountries ?? 0, currPt.cumulativeCountries, Math.min(1, smoothU * 1.3))),
+    const u = easeOutCubic(legProgress);
+    counts = {
+      km: lerp(prevPt?.cumulativeKm ?? 0, currPt.cumulativeKm, u),
+      miles: lerp(prevPt?.cumulativeMiles ?? 0, currPt.cumulativeMiles, u),
+      duration: lerp(prevPt?.cumulativeDurationMinutes ?? 0, currPt.cumulativeDurationMinutes, u),
+      flights: Math.round(lerp(prevPt?.cumulativeFlights ?? 0, currPt.cumulativeFlights, Math.min(1, u * 1.4))),
+      trips: Math.round(lerp(prevPt?.cumulativeTrips ?? 0, currPt.cumulativeTrips, Math.min(1, u * 1.4))),
+      airports: Math.round(lerp(prevPt?.cumulativeAirports ?? 0, currPt.cumulativeAirports, Math.min(1, u * 1.3))),
+      countries: Math.round(lerp(prevPt?.cumulativeCountries ?? 0, currPt.cumulativeCountries, Math.min(1, u * 1.3))),
     };
   }
 
-  // 7. Active Flight Card (Act 2)
+  // Active flight card (Act 2)
   if (activeFlight && !isIntro && !isOutro) {
     const orig = getAirport(activeFlight.origin);
     const dest = getAirport(activeFlight.destination);
@@ -732,124 +553,117 @@ export function renderVideoFrame(
     const cardW = isPortrait ? width - margin * 2 : 520;
     const cardH = isPortrait ? 148 : 132;
     const cardX = isPortrait ? margin : width - margin - cardW;
-    const cardY = isPortrait ? height - 470 : 48;
+    const cardY = isPortrait ? height - 472 : 52;
 
-    drawDoubleBezelCard(ctx, cardX, cardY, cardW, cardH, 26, palette);
+    drawRectCard(ctx, cardX, cardY, cardW, cardH, 10, palette);
 
     const innerX = cardX + 28;
     const innerRight = cardX + cardW - 28;
-
-    ctx.save();
-    ctx.font = `600 ${isPortrait ? 20 : 17}px "JetBrains Mono", monospace`;
+    ctx.font = `600 ${isPortrait ? 19 : 16}px "IBM Plex Mono", monospace`;
     ctx.fillStyle = palette.accent;
     ctx.textAlign = 'left';
     ctx.fillText(formatMonthYear(activeFlight.date), innerX, cardY + 42);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = palette.muted;
-    const distLabel =
+    ctx.fillText(
       config.unitMode === 'miles'
         ? `${formatNum(activeFlight.distanceMiles)} MI`
-        : `${formatNum(activeFlight.distanceKm)} KM`;
-    ctx.fillText(distLabel, innerRight, cardY + 42);
+        : `${formatNum(activeFlight.distanceKm)} KM`,
+      innerRight,
+      cardY + 42
+    );
 
     ctx.textAlign = 'left';
-    ctx.font = `700 ${isPortrait ? 38 : 32}px "Syne", sans-serif`;
+    ctx.font = `600 ${isPortrait ? 40 : 34}px "IBM Plex Mono", monospace`;
     ctx.fillStyle = palette.text;
-    ctx.fillText(`${activeFlight.origin}  →  ${activeFlight.destination}`, innerX, cardY + 88);
+    ctx.fillText(`${activeFlight.origin} → ${activeFlight.destination}`, innerX, cardY + 88);
 
-    ctx.font = `500 ${isPortrait ? 20 : 17}px "Plus Jakarta Sans", sans-serif`;
+    ctx.font = `500 ${isPortrait ? 20 : 17}px "DM Sans", sans-serif`;
     ctx.fillStyle = palette.muted;
     const cityLine = `${orig?.city ?? activeFlight.origin} to ${dest?.city ?? activeFlight.destination}`;
-    const bottomText = config.showAirlines && airlineLabel ? `${cityLine}  •  ${airlineLabel}` : cityLine;
-    ctx.fillText(bottomText, innerX, cardY + 122, cardW - 56);
-    ctx.restore();
+    const line = config.showAirlines && airlineLabel ? `${cityLine} · ${airlineLabel}` : cityLine;
+    ctx.fillText(line, innerX, cardY + 118, cardW - 56);
   }
 
-  // 8. Bottom Telemetry Odometer HUD (Acts 1-3)
+  // Bottom HUD or Finale Summary
   if (!isOutro) {
     const hudW = width - margin * 2;
-    const hudH = isPortrait ? 236 : 148;
+    const hudH = isPortrait ? 236 : 146;
     const hudX = margin;
     const hudY = height - margin - hudH;
 
-    drawDoubleBezelCard(ctx, hudX, hudY, hudW, hudH, 30, palette);
+    drawRectCard(ctx, hudX, hudY, hudW, hudH, 10, palette);
 
     const metrics: Array<{ label: string; value: string; accent?: boolean }> = [];
     if (config.unitMode === 'both') {
-      metrics.push({ label: 'KILOMETERS', value: formatNum(displayCounts.km), accent: true });
-      metrics.push({ label: 'MILES', value: formatNum(displayCounts.miles) });
+      metrics.push({ label: 'KILOMETERS', value: formatNum(counts.km), accent: true });
+      metrics.push({ label: 'MILES', value: formatNum(counts.miles) });
     } else if (config.unitMode === 'km') {
-      metrics.push({ label: 'KILOMETERS', value: formatNum(displayCounts.km), accent: true });
+      metrics.push({ label: 'KILOMETERS', value: formatNum(counts.km), accent: true });
     } else {
-      metrics.push({ label: 'MILES', value: formatNum(displayCounts.miles), accent: true });
+      metrics.push({ label: 'MILES', value: formatNum(counts.miles), accent: true });
     }
-    metrics.push({ label: 'AIR TIME', value: formatDuration(Math.round(displayCounts.duration)) });
-    metrics.push({ label: 'FLIGHTS', value: String(displayCounts.flights) });
-    metrics.push({ label: 'TRIPS', value: String(displayCounts.trips) });
-    metrics.push({ label: 'AIRPORTS', value: String(displayCounts.airports) });
-    metrics.push({ label: 'COUNTRIES', value: String(displayCounts.countries) });
+    metrics.push({ label: 'AIR TIME', value: formatDuration(Math.round(counts.duration)) });
+    metrics.push({ label: 'FLIGHTS', value: String(counts.flights) });
+    metrics.push({ label: 'TRIPS', value: String(counts.trips) });
+    metrics.push({ label: 'AIRPORTS', value: String(counts.airports) });
+    metrics.push({ label: 'COUNTRIES', value: String(counts.countries) });
 
     if (isPortrait) {
       const cols = 3;
-      const colW = (hudW - 48) / cols;
-      const rowH = 92;
+      const colW = (hudW - 56) / cols;
       metrics.slice(0, 6).forEach((m, idx) => {
         const col = idx % cols;
         const row = Math.floor(idx / cols);
         const mx = hudX + 32 + col * colW;
-        const my = hudY + 52 + row * rowH;
-        ctx.save();
+        const my = hudY + 52 + row * 94;
         ctx.textAlign = 'left';
-        ctx.font = '600 17px "JetBrains Mono", monospace';
+        ctx.font = '500 16px "IBM Plex Mono", monospace';
         ctx.fillStyle = palette.muted;
-        ctx.fillText(m.label, mx, my);
-        ctx.font = '600 34px "JetBrains Mono", monospace';
+        ctx.fillText(m.label, mx, my, colW - 18);
+        ctx.font = '600 34px "IBM Plex Mono", monospace';
         ctx.fillStyle = m.accent ? palette.accent : palette.text;
-        ctx.fillText(m.value, mx, my + 40, colW - 18);
-        ctx.restore();
+        ctx.fillText(m.value, mx, my + 42, colW - 18);
       });
     } else {
-      const count = metrics.length;
-      const colW = (hudW - 56) / count;
+      const colW = (hudW - 64) / metrics.length;
       metrics.forEach((m, idx) => {
         const mx = hudX + 36 + idx * colW;
         const my = hudY + 56;
-        ctx.save();
         ctx.textAlign = 'left';
-        ctx.font = '600 15px "JetBrains Mono", monospace';
+        ctx.font = '500 14px "IBM Plex Mono", monospace';
         ctx.fillStyle = palette.muted;
-        ctx.fillText(m.label, mx, my, colW - 20);
-        ctx.font = '600 32px "JetBrains Mono", monospace';
+        ctx.fillText(m.label, mx, my, colW - 18);
+        ctx.font = '600 34px "IBM Plex Mono", monospace';
         ctx.fillStyle = m.accent ? palette.accent : palette.text;
-        ctx.fillText(m.value, mx, my + 44, colW - 20);
-        ctx.restore();
+        ctx.fillText(m.value, mx, my + 44, colW - 18);
       });
     }
   } else {
-    // Act 3: Lifetime Summary Overlay Card
     const outroElapsed = tSec - (INTRO_SECONDS + flightWindow);
-    const fade = easeOutCubic(clamp(outroElapsed / 0.75, 0, 1));
-
+    const fade = easeOutCubic(clamp(outroElapsed / 0.7, 0, 1));
     ctx.save();
     ctx.globalAlpha = fade;
-    const cardW = isPortrait ? width - margin * 2 : width - margin * 2;
-    const cardH = isPortrait ? 430 : 210;
+    const cardW = width - margin * 2;
+    const cardH = isPortrait ? 420 : 210;
     const cardX = margin;
     const cardY = height - margin - cardH;
 
-    drawDoubleBezelCard(ctx, cardX, cardY, cardW, cardH, 32, palette);
+    drawRectCard(ctx, cardX, cardY, cardW, cardH, 10, palette);
 
     ctx.textAlign = 'left';
-    ctx.font = `600 ${isPortrait ? 20 : 17}px "JetBrains Mono", monospace`;
-    ctx.fillStyle = palette.secondary;
-    ctx.fillText('LIFETIME PASSPORT SUMMARY', cardX + 36, cardY + 50);
+    ctx.font = `600 ${isPortrait ? 19 : 16}px "IBM Plex Mono", monospace`;
+    ctx.fillStyle = palette.muted;
+    ctx.fillText('LIFETIME SUMMARY', cardX + 36, cardY + 50);
 
-    const earthLaps = stats.earthCircumnavigations.toFixed(2);
-    const moonPct = stats.percentToMoon.toFixed(1);
     ctx.textAlign = 'right';
     ctx.fillStyle = palette.accent;
-    ctx.fillText(`${earthLaps}× EARTH  •  ${moonPct}% TO MOON`, cardX + cardW - 36, cardY + 50);
+    ctx.fillText(
+      `${stats.earthCircumnavigations.toFixed(2)}× Earth  ·  ${stats.percentToMoon.toFixed(1)}% to Moon`,
+      cardX + cardW - 36,
+      cardY + 50
+    );
 
     const summaryItems = [
       config.unitMode === 'miles'
@@ -857,9 +671,9 @@ export function renderVideoFrame(
         : { label: 'KILOMETERS', value: formatNum(stats.totalKm), accent: true },
       config.unitMode === 'both'
         ? { label: 'MILES FLOWN', value: formatNum(stats.totalMiles) }
-        : { label: 'FLIGHT TIME', value: formatDuration(stats.totalDurationMinutes) },
+        : { label: 'AIR TIME', value: formatDuration(stats.totalDurationMinutes) },
       config.unitMode === 'both'
-        ? { label: 'FLIGHT TIME', value: formatDuration(stats.totalDurationMinutes) }
+        ? { label: 'AIR TIME', value: formatDuration(stats.totalDurationMinutes) }
         : { label: 'TRIPS', value: String(stats.totalTrips) },
       { label: 'FLIGHTS', value: String(stats.totalFlights) },
       { label: 'AIRPORTS', value: String(stats.uniqueAirports) },
@@ -867,20 +681,17 @@ export function renderVideoFrame(
     ];
 
     if (isPortrait) {
-      const cols = 2;
-      const colW = (cardW - 72) / cols;
+      const colW = (cardW - 72) / 2;
       summaryItems.forEach((item, idx) => {
-        const c = idx % cols;
-        const r = Math.floor(idx / cols);
-        const ix = cardX + 36 + c * colW;
-        const iy = cardY + 110 + r * 105;
+        const ix = cardX + 36 + (idx % 2) * colW;
+        const iy = cardY + 112 + Math.floor(idx / 2) * 102;
         ctx.textAlign = 'left';
-        ctx.font = '600 18px "JetBrains Mono", monospace';
+        ctx.font = '500 17px "IBM Plex Mono", monospace';
         ctx.fillStyle = palette.muted;
         ctx.fillText(item.label, ix, iy);
-        ctx.font = '600 42px "JetBrains Mono", monospace';
+        ctx.font = '600 42px "IBM Plex Mono", monospace';
         ctx.fillStyle = item.accent ? palette.accent : palette.text;
-        ctx.fillText(item.value, ix, iy + 46);
+        ctx.fillText(item.value, ix, iy + 46, colW - 20);
       });
     } else {
       const colW = (cardW - 72) / summaryItems.length;
@@ -888,26 +699,25 @@ export function renderVideoFrame(
         const ix = cardX + 36 + idx * colW;
         const iy = cardY + 108;
         ctx.textAlign = 'left';
-        ctx.font = '600 15px "JetBrains Mono", monospace';
+        ctx.font = '500 15px "IBM Plex Mono", monospace';
         ctx.fillStyle = palette.muted;
-        ctx.fillText(item.label, ix, iy);
-        ctx.font = '600 36px "JetBrains Mono", monospace';
+        ctx.fillText(item.label, ix, iy, colW - 18);
+        ctx.font = '600 36px "IBM Plex Mono", monospace';
         ctx.fillStyle = item.accent ? palette.accent : palette.text;
-        ctx.fillText(item.value, ix, iy + 48);
+        ctx.fillText(item.value, ix, iy + 48, colW - 18);
       });
     }
     ctx.restore();
   }
 
-  // Subtle top progress hairline
+  // Crisp top progress hairline
   const totalPct = totalDur > 0 ? clamp(tSec / totalDur, 0, 1) : 1;
-  ctx.fillStyle = palette.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(24,34,48,0.08)';
-  ctx.fillRect(0, 0, width, 4);
+  ctx.fillStyle = palette.cardBorder;
+  ctx.fillRect(0, 0, width, 5);
   ctx.fillStyle = palette.accent;
-  ctx.fillRect(0, 0, width * totalPct, 4);
+  ctx.fillRect(0, 0, width * totalPct, 5);
 
   ctx.restore();
-  ctx.restore(); // undo canonical scale transform
 }
 
 export async function recordVideoBlob(
@@ -923,22 +733,15 @@ export async function recordVideoBlob(
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Could not initialize 2D canvas context for video export.');
-  }
+  if (!ctx) throw new Error('Could not initialize 2D canvas context.');
 
   const totalDuration = getTotalDurationSeconds(config, flights.length);
-  const mimeCandidates = [
-    'video/webm;codecs=vp9',
-    'video/webm;codecs=vp8',
-    'video/webm',
-  ];
+  const mimeCandidates = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
   const mimeType =
     typeof MediaRecorder !== 'undefined'
       ? mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) ?? 'video/webm'
       : 'video/webm';
 
-  // Render initial frame before starting captureStream
   renderVideoFrame(ctx, width, height, 0, config, flights, stats);
 
   const stream = canvas.captureStream(30);
@@ -949,9 +752,7 @@ export async function recordVideoBlob(
 
   const chunks: BlobPart[] = [];
   recorder.ondataavailable = (event) => {
-    if (event.data && event.data.size > 0) {
-      chunks.push(event.data);
-    }
+    if (event.data && event.data.size > 0) chunks.push(event.data);
   };
 
   return new Promise((resolve, reject) => {
@@ -977,8 +778,7 @@ export async function recordVideoBlob(
       finished = true;
       cleanup();
       onProgress(1);
-      const blob = new Blob(chunks, { type: mimeType });
-      resolve({ blob, mimeType, extension: 'webm' });
+      resolve({ blob: new Blob(chunks, { type: mimeType }), mimeType, extension: 'webm' });
     };
 
     recorder.start(250);
@@ -990,17 +790,13 @@ export async function recordVideoBlob(
       const clamped = Math.min(elapsedSec, totalDuration);
       renderVideoFrame(ctx, width, height, clamped, config, flights, stats);
       onProgress(totalDuration > 0 ? clamp(clamped / totalDuration, 0, 0.99) : 0.99);
-
       if (elapsedSec >= totalDuration) {
-        if (recorder.state === 'recording') {
-          recorder.stop();
-        }
+        if (recorder.state === 'recording') recorder.stop();
         return;
       }
       rafId = window.requestAnimationFrame(step);
     };
 
-    // Backup interval keeps rendering smoothly even if tab loses focus
     intervalId = window.setInterval(() => {
       if (finished) return;
       const elapsedSec = (performance.now() - startMs) / 1000;

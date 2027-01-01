@@ -230,6 +230,83 @@ export function createFlightsRouter(): Router {
     res.json(summary);
   });
 
+  router.post('/inbound-email', async (req, res) => {
+    const body = (req.body ?? {}) as {
+      subject?: string;
+      text?: string;
+      html?: string;
+      from?: string;
+      rawEml?: string;
+    };
+    const store = getStore();
+
+    try {
+      let parsedFlights: FlightRecord[] = [];
+      let cancelledPnrs: string[] = [];
+      let cancelledRoutes: Array<{ origin: string; destination: string; date?: string }> = [];
+      let skippedOtherPassenger = false;
+
+      if (typeof body.rawEml === 'string' && body.rawEml.trim()) {
+        const imported = await importUploadedFiles(
+          [
+            {
+              originalname: 'forwarded.eml',
+              buffer: Buffer.from(body.rawEml, 'utf8'),
+              mimetype: 'message/rfc822',
+            },
+          ],
+          store.settings
+        );
+        parsedFlights = imported.flights;
+        cancelledPnrs = imported.cancelledPnrs;
+        cancelledRoutes = imported.cancelledRoutes;
+        skippedOtherPassenger = imported.skippedOtherPassenger > 0;
+      } else {
+        const parsed = parseFlightDocument(
+          {
+            subject: body.subject,
+            text: body.text,
+            html: body.html,
+            source: {
+              type: 'inbound_email',
+              accountEmail: body.from,
+              filename: 'Forwarded email',
+            },
+          },
+          {
+            passengerNames: store.settings.passengerNames,
+            filterByPassenger: store.settings.filterByPassenger,
+            startDate: store.settings.startDate,
+          }
+        );
+        parsedFlights = parsed.flights;
+        cancelledPnrs = parsed.cancelledPnrs;
+        cancelledRoutes = parsed.cancelledRoutes;
+        skippedOtherPassenger = parsed.skippedOtherPassenger;
+      }
+
+      const existingReal = getFlights().filter((f) => !f.isDemo);
+      const dedup = deduplicateAndApplyCancellations(
+        existingReal,
+        parsedFlights,
+        cancelledPnrs,
+        cancelledRoutes
+      );
+      if (parsedFlights.length > 0 || dedup.cancelledCount > 0) {
+        setFlights(dedup.flights);
+        if (store.settings.useDemoData) updateSettings({ useDemoData: false });
+      }
+      res.json({
+        imported: dedup.addedCount,
+        duplicatesMerged: dedup.mergedCount,
+        skippedCancelled: dedup.cancelledCount,
+        skippedOtherPassenger: skippedOtherPassenger ? 1 : 0,
+      });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
   router.post('/verify-timeline', upload.array('files', 10), (req, res) => {
     const files = (req.files as Express.Multer.File[] | undefined) || [];
     if (files.length === 0) {

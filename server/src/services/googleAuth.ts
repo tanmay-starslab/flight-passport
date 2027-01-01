@@ -179,6 +179,7 @@ export async function handleCallback(
 
   const account: StoredAccount = {
     id: accountId,
+    provider: 'google',
     email,
     name: userInfo.name?.trim() || existing?.name || email.split('@')[0],
     picture: userInfo.picture || existing?.picture,

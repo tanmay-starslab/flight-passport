@@ -9,6 +9,8 @@ import {
   crossVerifyWithTimeline,
   parseMapsTimeline,
 } from '../src/parser/mapsTimeline';
+import { detectImapServer } from '../src/services/imapSync';
+import { normalizeIcalUrl } from '../src/services/icalSync';
 
 const DEFAULT_OPTS = {
   passengerNames: ['Tanmay Singh'],
@@ -497,4 +499,22 @@ test('11. AirTrail / Flighty / MyFlightRadar24 style CSV import parses aliased c
   assert.equal(res.flights[1].origin, 'SIN');
   assert.equal(res.flights[1].destination, 'BLR');
   assert.equal(res.flights[1].durationMinutes, 270);
+});
+
+test('12. IMAP host auto-detection handles Gmail, iCloud, Outlook, Yahoo, and custom domains', () => {
+  assert.equal(detectImapServer('tanmay@gmail.com').host, 'imap.gmail.com');
+  assert.equal(detectImapServer('user@icloud.com').host, 'imap.mail.me.com');
+  assert.equal(detectImapServer('user@outlook.com').host, 'outlook.office365.com');
+  assert.equal(detectImapServer('user@yahoo.co.in').host, 'imap.mail.yahoo.com');
+  assert.equal(detectImapServer('me@fastmail.com').host, 'imap.fastmail.com');
+  assert.equal(detectImapServer('me@company.org').host, 'imap.company.org');
+  assert.equal(detectImapServer('me@company.org', 'mail.custom.net', 993).host, 'mail.custom.net');
+});
+
+test('13. Calendar iCal URL normalization converts webcal:// to https://', () => {
+  assert.equal(
+    normalizeIcalUrl('webcal://p123-caldav.icloud.com/published/2/abc123'),
+    'https://p123-caldav.icloud.com/published/2/abc123'
+  );
+  assert.throws(() => normalizeIcalUrl('ftp://example.com/cal.ics'));
 });

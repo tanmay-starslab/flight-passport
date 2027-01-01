@@ -19,6 +19,7 @@
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
     "googleapis": "^144.0.0",
+    "imapflow": "^2.16.0",
     "mailparser": "^3.7.2",
     "multer": "^2.0.0",
     "react": "^19.0.0",

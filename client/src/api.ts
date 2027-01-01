@@ -92,6 +92,31 @@ export async function getAccounts(): Promise<ConnectedAccount[]> {
   return Array.isArray(data) ? data : data.accounts || [];
 }
 
+export async function connectImapAccount(payload: {
+  email: string;
+  password: string;
+  label?: string;
+  host?: string;
+  port?: number;
+}): Promise<ConnectedAccount> {
+  const data = await requestJson<{ account: ConnectedAccount }>('/api/accounts/imap', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return data.account;
+}
+
+export async function connectIcalAccount(payload: {
+  url: string;
+  label?: string;
+}): Promise<ConnectedAccount> {
+  const data = await requestJson<{ account: ConnectedAccount }>('/api/accounts/ical', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return data.account;
+}
+
 export async function updateAccount(
   id: string,
   payload: { label?: string; syncGmail?: boolean; syncCalendar?: boolean }

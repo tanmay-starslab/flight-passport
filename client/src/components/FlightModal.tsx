@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AirplaneTakeoff, X } from '@phosphor-icons/react';
+import { X } from '@phosphor-icons/react';
 import {
   estimateFlightDurationMinutes,
   formatDuration,
-  getAirline,
   getAirport,
   haversineDistanceKm,
   kmToMiles,
@@ -13,91 +12,77 @@ import type { Airport, FlightRecord } from '@shared/types';
 
 interface FlightModalProps {
   open: boolean;
-  flight?: FlightRecord | null;
+  flight: FlightRecord | null;
   defaultPassengerName?: string;
   onClose: () => void;
   onSave: (payload: Partial<FlightRecord>, existingId?: string) => Promise<void>;
 }
 
-interface AirportInputProps {
+function AirportPicker({
+  label,
+  value,
+  onChange,
+}: {
   label: string;
   value: string;
   onChange: (iata: string) => void;
-  placeholder: string;
-}
-
-function AirportAutocomplete({ label, value, onChange, placeholder }: AirportInputProps) {
+}) {
   const [query, setQuery] = useState(value);
-  const [open, setOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
 
   useEffect(() => {
     setQuery(value);
   }, [value]);
 
-  const matches = useMemo(() => {
+  const matches: Airport[] = useMemo(() => {
+    if (!focused) return [];
     const q = query.trim();
-    if (!q) return searchAirports('').slice(0, 6);
-    return searchAirports(q).slice(0, 8);
-  }, [query]);
-
-  const resolved = getAirport(value);
+    if (!q) return searchAirports('DEL', 5);
+    return searchAirports(q, 6);
+  }, [query, focused]);
 
   return (
     <div className="relative">
-      <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
+      <label className="mb-1.5 block text-[13px] font-medium text-[var(--ink-secondary)]">
         {label}
       </label>
       <input
         type="text"
         value={query}
-        placeholder={placeholder}
-        onFocus={() => setOpen(true)}
-        onBlur={() => {
-          window.setTimeout(() => setOpen(false), 160);
-        }}
+        onFocus={() => setFocused(true)}
+        onBlur={() => window.setTimeout(() => setFocused(false), 160)}
         onChange={(e) => {
-          const val = e.target.value;
+          const val = e.target.value.toUpperCase();
           setQuery(val);
-          setOpen(true);
-          const upper = val.trim().toUpperCase();
-          if (upper.length === 3 && getAirport(upper)) {
-            onChange(upper);
-          } else if (upper.length === 3) {
-            onChange(upper);
-          }
+          if (val.length === 3 && getAirport(val)) onChange(val);
         }}
-        className="w-full rounded-xl border border-white/10 bg-[#06090F] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#38BDF8]/60 focus:outline-none"
+        placeholder="DEL, BLR, DXB..."
+        className="editorial-input font-mono-data uppercase"
       />
-      {resolved && (
-        <div className="mt-1 truncate text-xs text-slate-400">
-          <span className="font-mono-telemetry text-[#F5B041]">{resolved.iata}</span> ·{' '}
-          {resolved.city}, {resolved.country}
-        </div>
-      )}
-      {open && matches.length > 0 && (
-        <div className="absolute left-0 right-0 top-[4.25rem] z-30 max-h-56 overflow-y-auto rounded-xl border border-white/12 bg-[#0B101B] p-1 shadow-2xl">
-          {matches.map((ap: Airport) => (
-            <button
-              key={ap.iata}
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                setQuery(ap.iata);
-                onChange(ap.iata);
-                setOpen(false);
-              }}
-              className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition hover:bg-white/[0.06]"
-            >
-              <span className="truncate text-slate-200">
-                <strong className="font-mono-telemetry text-[#F5B041]">{ap.iata}</strong> —{' '}
-                {ap.city} ({ap.name})
-              </span>
-              <span className="ml-2 shrink-0 font-mono-telemetry text-[11px] text-slate-400">
-                {ap.countryCode}
-              </span>
-            </button>
+      {focused && matches.length > 0 && (
+        <ul className="absolute left-0 right-0 top-full z-20 mt-1 max-h-52 overflow-y-auto rounded-md border border-[var(--border-strong)] bg-[var(--surface)] shadow-sm">
+          {matches.map((ap) => (
+            <li key={ap.iata}>
+              <button
+                type="button"
+                onMouseDown={() => {
+                  onChange(ap.iata);
+                  setQuery(ap.iata);
+                  setFocused(false);
+                }}
+                className="flex w-full items-center justify-between px-3 py-2 text-left text-[13px] hover:bg-[var(--surface-2)]"
+              >
+                <span>
+                  <span className="font-mono-data font-semibold text-[var(--accent)]">
+                    {ap.iata}
+                  </span>{' '}
+                  <span className="text-[var(--ink)]">{ap.city}</span>
+                </span>
+                <span className="text-[12px] text-[var(--ink-muted)]">{ap.countryCode}</span>
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </div>
   );
@@ -110,400 +95,324 @@ export function FlightModal({
   onClose,
   onSave,
 }: FlightModalProps) {
-  const [date, setDate] = useState('2025-01-15');
-  const [departureTime, setDepartureTime] = useState('');
-  const [arrivalTime, setArrivalTime] = useState('');
+  const [date, setDate] = useState('');
   const [origin, setOrigin] = useState('DEL');
   const [destination, setDestination] = useState('BLR');
+  const [departureTime, setDepartureTime] = useState('');
+  const [arrivalTime, setArrivalTime] = useState('');
   const [airlineCode, setAirlineCode] = useState('');
   const [flightNumber, setFlightNumber] = useState('');
-  const [durationOverride, setDurationOverride] = useState('');
+  const [durationMinutes, setDurationMinutes] = useState('');
   const [aircraft, setAircraft] = useState('');
   const [seat, setSeat] = useState('');
-  const [cabin, setCabin] = useState('');
+  const [cabin, setCabin] = useState('Economy');
   const [pnr, setPnr] = useState('');
-  const [passengerName, setPassengerName] = useState(defaultPassengerName || '');
-  const [status, setStatus] = useState<'confirmed' | 'cancelled'>('confirmed');
+  const [passengerName, setPassengerName] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
-    setError(null);
+    setError('');
     if (flight) {
       setDate(flight.date);
-      setDepartureTime(flight.departureTime || '');
-      setArrivalTime(flight.arrivalTime || '');
       setOrigin(flight.origin);
       setDestination(flight.destination);
+      setDepartureTime(flight.departureTime || '');
+      setArrivalTime(flight.arrivalTime || '');
       setAirlineCode(flight.airlineCode || '');
       setFlightNumber(flight.flightNumber || '');
-      setDurationOverride(
-        flight.durationEstimated ? '' : String(flight.durationMinutes || '')
-      );
+      setDurationMinutes(flight.durationMinutes ? String(flight.durationMinutes) : '');
       setAircraft(flight.aircraft || '');
       setSeat(flight.seat || '');
-      setCabin(flight.cabin || '');
+      setCabin(flight.cabin || 'Economy');
       setPnr(flight.pnr || '');
-      setPassengerName(flight.passengerName || defaultPassengerName || '');
-      setStatus(flight.status);
+      setPassengerName(flight.passengerName || '');
       setNotes(flight.notes || '');
     } else {
       setDate(new Date().toISOString().slice(0, 10));
-      setDepartureTime('');
-      setArrivalTime('');
       setOrigin('DEL');
       setDestination('BLR');
+      setDepartureTime('');
+      setArrivalTime('');
       setAirlineCode('');
       setFlightNumber('');
-      setDurationOverride('');
+      setDurationMinutes('');
       setAircraft('');
       setSeat('');
-      setCabin('');
+      setCabin('Economy');
       setPnr('');
       setPassengerName(defaultPassengerName || '');
-      setStatus('confirmed');
       setNotes('');
     }
   }, [open, flight, defaultPassengerName]);
 
-  const previewMetrics = useMemo(() => {
-    const a = getAirport(origin.trim().toUpperCase());
-    const b = getAirport(destination.trim().toUpperCase());
-    if (!a || !b) return null;
-    const km = Math.round(haversineDistanceKm(a.lat, a.lon, b.lat, b.lon));
-    const miles = Math.round(kmToMiles(km));
-    const estMins = estimateFlightDurationMinutes(km);
-    const parsedOverride = Number(durationOverride);
-    const mins =
-      durationOverride.trim() && Number.isFinite(parsedOverride) && parsedOverride > 0
-        ? Math.round(parsedOverride)
-        : estMins;
-    return { a, b, km, miles, mins, estimated: !durationOverride.trim() };
-  }, [origin, destination, durationOverride]);
+  const preview = useMemo(() => {
+    const a = getAirport(origin);
+    const b = getAirport(destination);
+    if (!a || !b || a.iata === b.iata) return null;
+    const km = haversineDistanceKm(a.lat, a.lon, b.lat, b.lon);
+    return {
+      km,
+      miles: kmToMiles(km),
+      estMinutes: estimateFlightDurationMinutes(km),
+      a,
+      b,
+    };
+  }, [origin, destination]);
 
   if (!open) return null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const o = origin.trim().toUpperCase();
-    const d = destination.trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(o) || !/^[A-Z]{3}$/.test(d)) {
-      setError('Origin and destination must be valid 3-letter IATA airport codes.');
+    if (!date || !origin || !destination) {
+      setError('Date, origin, and destination are required.');
       return;
     }
-    if (!date) {
-      setError('Flight date is required.');
+    if (origin === destination) {
+      setError('Origin and destination must be different airports.');
       return;
     }
     setSaving(true);
-    setError(null);
+    setError('');
     try {
-      const codeUpper = airlineCode.trim().toUpperCase();
-      const airline = codeUpper ? getAirline(codeUpper) : undefined;
-      const overrideMins = Number(durationOverride);
-      const payload: Partial<FlightRecord> = {
-        date,
-        departureTime: departureTime.trim() || undefined,
-        arrivalTime: arrivalTime.trim() || undefined,
-        origin: o,
-        destination: d,
-        airlineCode: codeUpper || undefined,
-        airlineName: airline?.name,
-        flightNumber: flightNumber.trim().toUpperCase() || undefined,
-        durationMinutes:
-          durationOverride.trim() && Number.isFinite(overrideMins) && overrideMins > 0
-            ? Math.round(overrideMins)
-            : previewMetrics?.mins,
-        durationEstimated: !durationOverride.trim(),
-        distanceKm: previewMetrics?.km,
-        distanceMiles: previewMetrics?.miles,
-        aircraft: aircraft.trim() || undefined,
-        seat: seat.trim().toUpperCase() || undefined,
-        cabin: cabin.trim() || undefined,
-        pnr: pnr.trim().toUpperCase() || undefined,
-        passengerName: passengerName.trim() || undefined,
-        status,
-        notes: notes.trim() || undefined,
-      };
-      await onSave(payload, flight?.id);
+      const dur = Number.parseInt(durationMinutes, 10);
+      await onSave(
+        {
+          date,
+          origin: origin.toUpperCase(),
+          destination: destination.toUpperCase(),
+          departureTime: departureTime || undefined,
+          arrivalTime: arrivalTime || undefined,
+          airlineCode: airlineCode.trim().toUpperCase() || undefined,
+          flightNumber: flightNumber.trim() || undefined,
+          durationMinutes: Number.isFinite(dur) && dur > 0 ? dur : undefined,
+          aircraft: aircraft.trim() || undefined,
+          seat: seat.trim() || undefined,
+          cabin: cabin.trim() || undefined,
+          pnr: pnr.trim().toUpperCase() || undefined,
+          passengerName: passengerName.trim() || undefined,
+          notes: notes.trim() || undefined,
+        },
+        flight?.id
+      );
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save flight.');
+      setError(err instanceof Error ? err.message : 'Could not save flight.');
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
-      <div className="bezel-outer max-h-[92vh] w-full max-w-2xl overflow-hidden shadow-2xl">
-        <div className="bezel-inner flex max-h-[calc(92vh-0.75rem)] flex-col">
-          {/* Header */}
-          <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/[0.05] text-[#F5B041] ring-1 ring-white/10">
-                <AirplaneTakeoff size={20} weight="light" />
-              </div>
-              <div>
-                <h2 className="font-display text-lg font-bold tracking-tight text-white">
-                  {flight ? 'Edit Flight Leg' : 'Add Flight Manually'}
-                </h2>
-                <p className="text-xs text-slate-400">
-                  Distance and flight time calculate automatically from IATA coordinates.
-                </p>
-              </div>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+      <div className="editorial-card max-h-[90vh] w-full max-w-2xl overflow-y-auto">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
+          <h2 className="font-display text-[1.75rem] leading-none text-[var(--ink)]">
+            {flight ? 'Edit Flight' : 'Add Flight Manually'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 text-[var(--ink-muted)] hover:text-[var(--ink)]"
+            aria-label="Close modal"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4 p-6">
+          {error && (
+            <div className="rounded-md border border-[var(--accent)] bg-[var(--accent-soft)] px-3.5 py-2.5 text-[14px] text-[var(--accent)]">
+              {error}
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-full p-2 text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
-              aria-label="Close modal"
-            >
-              <X size={18} weight="regular" />
-            </button>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-[var(--ink-secondary)]">
+                Date
+              </label>
+              <input
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="editorial-input font-mono-data"
+              />
+            </div>
+            <AirportPicker label="From (Origin)" value={origin} onChange={setOrigin} />
+            <AirportPicker label="To (Destination)" value={destination} onChange={setDestination} />
           </div>
 
-          <form onSubmit={handleSubmit} className="overflow-y-auto px-6 py-5">
-            {error && (
-              <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
-                {error}
-              </div>
-            )}
-
-            {/* Live Route Preview Banner */}
-            {previewMetrics && (
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-4 py-3">
-                <div className="flex items-center gap-2.5">
-                  <span className="font-mono-telemetry text-base font-semibold text-[#F5B041]">
-                    {previewMetrics.a.iata}
-                  </span>
-                  <span className="text-xs text-slate-500">→</span>
-                  <span className="font-mono-telemetry text-base font-semibold text-[#38BDF8]">
-                    {previewMetrics.b.iata}
-                  </span>
-                  <span className="hidden text-xs text-slate-400 sm:inline">
-                    ({previewMetrics.a.city} → {previewMetrics.b.city})
-                  </span>
-                </div>
-                <div className="flex items-center gap-4 font-mono-telemetry text-xs text-slate-300">
-                  <span>{previewMetrics.km.toLocaleString()} km</span>
-                  <span>{previewMetrics.miles.toLocaleString()} mi</span>
-                  <span className="text-[#38BDF8]">
-                    {formatDuration(previewMetrics.mins)}
-                    {previewMetrics.estimated ? ' (est.)' : ''}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <AirportAutocomplete
-                label="Origin (IATA)"
-                value={origin}
-                onChange={setOrigin}
-                placeholder="DEL or Delhi"
-              />
-              <AirportAutocomplete
-                label="Destination (IATA)"
-                value={destination}
-                onChange={setDestination}
-                placeholder="BLR or Bengaluru"
-              />
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
-                  Flight Date
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-[#06090F] px-3.5 py-2.5 text-sm text-white focus:border-[#38BDF8]/60 focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
-                    Departs
-                  </label>
-                  <input
-                    type="time"
-                    value={departureTime}
-                    onChange={(e) => setDepartureTime(e.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-[#06090F] px-3 py-2.5 text-sm text-white focus:border-[#38BDF8]/60 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
-                    Arrives
-                  </label>
-                  <input
-                    type="time"
-                    value={arrivalTime}
-                    onChange={(e) => setArrivalTime(e.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-[#06090F] px-3 py-2.5 text-sm text-white focus:border-[#38BDF8]/60 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
-                    Airline Code
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={3}
-                    placeholder="6E, AI, EK"
-                    value={airlineCode}
-                    onChange={(e) => setAirlineCode(e.target.value.toUpperCase())}
-                    className="w-full rounded-xl border border-white/10 bg-[#06090F] px-3.5 py-2.5 font-mono-telemetry text-sm text-white placeholder:text-slate-500 focus:border-[#38BDF8]/60 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
-                    Flight #
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="6E 2134"
-                    value={flightNumber}
-                    onChange={(e) => setFlightNumber(e.target.value.toUpperCase())}
-                    className="w-full rounded-xl border border-white/10 bg-[#06090F] px-3.5 py-2.5 font-mono-telemetry text-sm text-white placeholder:text-slate-500 focus:border-[#38BDF8]/60 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
-                    Duration (min)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    placeholder={previewMetrics ? `Auto (${previewMetrics.mins})` : 'Auto'}
-                    value={durationOverride}
-                    onChange={(e) => setDurationOverride(e.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-[#06090F] px-3.5 py-2.5 font-mono-telemetry text-sm text-white placeholder:text-slate-500 focus:border-[#38BDF8]/60 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
-                    Status
-                  </label>
-                  <select
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value as 'confirmed' | 'cancelled')}
-                    className="w-full rounded-xl border border-white/10 bg-[#06090F] px-3 py-2.5 text-sm text-white focus:border-[#38BDF8]/60 focus:outline-none"
-                  >
-                    <option value="confirmed">Confirmed</option>
-                    <option value="cancelled">Cancelled</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3 sm:col-span-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
-                    Aircraft
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="A321neo"
-                    value={aircraft}
-                    onChange={(e) => setAircraft(e.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-[#06090F] px-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#38BDF8]/60 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
-                    Seat
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="14A"
-                    value={seat}
-                    onChange={(e) => setSeat(e.target.value.toUpperCase())}
-                    className="w-full rounded-xl border border-white/10 bg-[#06090F] px-3 py-2.5 font-mono-telemetry text-sm text-white placeholder:text-slate-500 focus:border-[#38BDF8]/60 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
-                    Cabin
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Economy"
-                    value={cabin}
-                    onChange={(e) => setCabin(e.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-[#06090F] px-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#38BDF8]/60 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
-                  PNR / Booking Ref
-                </label>
-                <input
-                  type="text"
-                  placeholder="XYZ123"
-                  value={pnr}
-                  onChange={(e) => setPnr(e.target.value.toUpperCase())}
-                  className="w-full rounded-xl border border-white/10 bg-[#06090F] px-3.5 py-2.5 font-mono-telemetry text-sm text-white placeholder:text-slate-500 focus:border-[#38BDF8]/60 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
-                  Passenger Name
-                </label>
-                <input
-                  type="text"
-                  placeholder="Tanmay Singh"
-                  value={passengerName}
-                  onChange={(e) => setPassengerName(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-[#06090F] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#38BDF8]/60 focus:outline-none"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
-                  Notes
-                </label>
-                <input
-                  type="text"
-                  placeholder="Window seat over the Alps..."
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-[#06090F] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#38BDF8]/60 focus:outline-none"
-                />
-              </div>
+          {preview && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2.5 text-[13px] text-[var(--ink-secondary)]">
+              <span>
+                <strong className="font-medium text-[var(--ink)]">{preview.a.city}</strong> →{' '}
+                <strong className="font-medium text-[var(--ink)]">{preview.b.city}</strong>
+              </span>
+              <span className="font-mono-data text-[var(--ink)]">
+                {preview.km.toLocaleString()} km · {preview.miles.toLocaleString()} mi · est.{' '}
+                {formatDuration(preview.estMinutes)}
+              </span>
             </div>
+          )}
 
-            <div className="mt-6 flex items-center justify-end gap-3 border-t border-white/[0.08] pt-4">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-full px-5 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-white/[0.06] hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-full bg-[#F5B041] px-6 py-2.5 text-xs font-bold text-[#06090F] shadow-lg transition hover:brightness-110 disabled:opacity-50"
-              >
-                {saving ? 'Saving...' : flight ? 'Update Flight' : 'Save Flight'}
-              </button>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-[var(--ink-secondary)]">
+                Departure
+              </label>
+              <input
+                type="time"
+                value={departureTime}
+                onChange={(e) => setDepartureTime(e.target.value)}
+                className="editorial-input font-mono-data"
+              />
             </div>
-          </form>
-        </div>
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-[var(--ink-secondary)]">
+                Arrival
+              </label>
+              <input
+                type="time"
+                value={arrivalTime}
+                onChange={(e) => setArrivalTime(e.target.value)}
+                className="editorial-input font-mono-data"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-[var(--ink-secondary)]">
+                Airline Code
+              </label>
+              <input
+                type="text"
+                maxLength={3}
+                placeholder="6E"
+                value={airlineCode}
+                onChange={(e) => setAirlineCode(e.target.value.toUpperCase())}
+                className="editorial-input font-mono-data uppercase"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-[var(--ink-secondary)]">
+                Flight Number
+              </label>
+              <input
+                type="text"
+                placeholder="6E 2134"
+                value={flightNumber}
+                onChange={(e) => setFlightNumber(e.target.value)}
+                className="editorial-input font-mono-data"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-[var(--ink-secondary)]">
+                Duration (min)
+              </label>
+              <input
+                type="number"
+                min={0}
+                placeholder="Auto"
+                value={durationMinutes}
+                onChange={(e) => setDurationMinutes(e.target.value)}
+                className="editorial-input font-mono-data"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-[var(--ink-secondary)]">
+                Aircraft
+              </label>
+              <input
+                type="text"
+                placeholder="A320neo"
+                value={aircraft}
+                onChange={(e) => setAircraft(e.target.value)}
+                className="editorial-input"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-[var(--ink-secondary)]">
+                Seat
+              </label>
+              <input
+                type="text"
+                placeholder="12A"
+                value={seat}
+                onChange={(e) => setSeat(e.target.value)}
+                className="editorial-input font-mono-data"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-[var(--ink-secondary)]">
+                Cabin
+              </label>
+              <select
+                value={cabin}
+                onChange={(e) => setCabin(e.target.value)}
+                className="editorial-input"
+              >
+                <option value="Economy">Economy</option>
+                <option value="Premium Economy">Premium Economy</option>
+                <option value="Business">Business</option>
+                <option value="First">First</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-[var(--ink-secondary)]">
+                Booking Reference (PNR)
+              </label>
+              <input
+                type="text"
+                placeholder="AB12CD"
+                value={pnr}
+                onChange={(e) => setPnr(e.target.value.toUpperCase())}
+                className="editorial-input font-mono-data uppercase"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-[var(--ink-secondary)]">
+                Passenger Name
+              </label>
+              <input
+                type="text"
+                placeholder="Tanmay Singh"
+                value={passengerName}
+                onChange={(e) => setPassengerName(e.target.value)}
+                className="editorial-input"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-[13px] font-medium text-[var(--ink-secondary)]">
+              Notes
+            </label>
+            <textarea
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Optional notes about this flight"
+              className="editorial-input"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 border-t border-[var(--border)] pt-4">
+            <button type="button" onClick={onClose} className="btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" disabled={saving} className="btn-accent">
+              {saving ? 'Saving...' : flight ? 'Save Changes' : 'Add Flight'}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

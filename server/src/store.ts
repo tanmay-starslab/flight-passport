@@ -1,7 +1,9 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
+  AccountProvider,
   AppSettings,
   ConnectedAccount,
   FlightRecord,
@@ -22,8 +24,18 @@ export interface StoredTokens {
   token_type?: string | null;
 }
 
+export interface StoredImapConfig {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  password: string;
+}
+
 export interface StoredAccount extends ConnectedAccount {
   tokens: StoredTokens;
+  imapConfig?: StoredImapConfig;
+  icalUrl?: string;
 }
 
 export interface StoreData {
@@ -96,11 +108,31 @@ function persistStore(store: StoreData): void {
   atomicWriteJson(STORE_PATH, store);
 }
 
+function maskUrl(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = new URL(raw);
+    const tail = parsed.pathname.split('/').filter(Boolean).pop() || '';
+    const shortTail = tail.length > 10 ? `...${tail.slice(-8)}` : tail;
+    return `${parsed.hostname}/${shortTail}`;
+  } catch {
+    return 'calendar-feed.ics';
+  }
+}
+
 export function toPublicAccount(acc: StoredAccount): ConnectedAccount {
-  const { tokens, ...publicPart } = acc;
+  const { tokens, imapConfig, icalUrl, ...publicPart } = acc;
+  const provider: AccountProvider = acc.provider || 'google';
   return {
     ...publicPart,
-    hasRefreshToken: Boolean(tokens?.refresh_token || acc.hasRefreshToken),
+    provider,
+    imapHost: imapConfig?.host || acc.imapHost,
+    imapPort: imapConfig?.port || acc.imapPort,
+    calendarUrlPreview: maskUrl(icalUrl) || acc.calendarUrlPreview,
+    hasRefreshToken:
+      provider === 'google'
+        ? Boolean(tokens?.refresh_token || acc.hasRefreshToken)
+        : Boolean(imapConfig?.password || icalUrl),
   };
 }
 
@@ -138,17 +170,97 @@ export function getStoredAccounts(): StoredAccount[] {
   return readStore().accounts;
 }
 
+export function upsertImapAccount(input: {
+  email: string;
+  password: string;
+  host: string;
+  port: number;
+  secure: boolean;
+  label?: string;
+}): ConnectedAccount {
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const id = `imap_${crypto.createHash('sha256').update(normalizedEmail).digest('hex').slice(0, 14)}`;
+  const existing = readStore().accounts.find((a) => a.id === id);
+  const record: StoredAccount = {
+    id,
+    provider: 'imap',
+    email: normalizedEmail,
+    name: normalizedEmail.split('@')[0],
+    label: input.label?.trim() || existing?.label || 'Inbox',
+    scopes: ['imap.readonly'],
+    syncGmail: true,
+    syncCalendar: false,
+    hasRefreshToken: true,
+    imapHost: input.host,
+    imapPort: input.port,
+    connectedAt: existing?.connectedAt || new Date().toISOString(),
+    lastSyncedAt: existing?.lastSyncedAt,
+    lastFlightCount: existing?.lastFlightCount,
+    tokens: {},
+    imapConfig: {
+      host: input.host,
+      port: input.port,
+      secure: input.secure,
+      user: normalizedEmail,
+      password: input.password,
+    },
+  };
+  return upsertAccount(record);
+}
+
+export function upsertIcalAccount(input: {
+  url: string;
+  label?: string;
+}): ConnectedAccount {
+  const normalizedUrl = input.url.trim();
+  const id = `ical_${crypto.createHash('sha256').update(normalizedUrl).digest('hex').slice(0, 14)}`;
+  const existing = readStore().accounts.find((a) => a.id === id);
+  const label = input.label?.trim() || existing?.label || 'Calendar Feed';
+  let hostLabel = 'calendar.ics';
+  try {
+    hostLabel = new URL(normalizedUrl).hostname;
+  } catch {
+    // ignore
+  }
+  const record: StoredAccount = {
+    id,
+    provider: 'ical',
+    email: `${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}@${hostLabel}`,
+    name: label,
+    label,
+    scopes: ['ical.readonly'],
+    syncGmail: false,
+    syncCalendar: true,
+    hasRefreshToken: true,
+    calendarUrlPreview: maskUrl(normalizedUrl),
+    connectedAt: existing?.connectedAt || new Date().toISOString(),
+    lastSyncedAt: existing?.lastSyncedAt,
+    lastFlightCount: existing?.lastFlightCount,
+    tokens: {},
+    icalUrl: normalizedUrl,
+  };
+  return upsertAccount(record);
+}
+
 export function upsertAccount(account: StoredAccount): ConnectedAccount {
   const store = readStore();
   const normalizedEmail = account.email.toLowerCase();
+  const provider: AccountProvider = account.provider || 'google';
   const idx = store.accounts.findIndex(
-    (a) => a.id === account.id || a.email.toLowerCase() === normalizedEmail
+    (a) =>
+      a.id === account.id ||
+      ((a.provider || 'google') === provider &&
+        a.email.toLowerCase() === normalizedEmail)
   );
   const nextAccounts = [...store.accounts];
   const record: StoredAccount = {
     ...account,
+    provider,
     email: normalizedEmail,
-    hasRefreshToken: Boolean(account.tokens?.refresh_token || account.hasRefreshToken),
+    hasRefreshToken:
+      provider === 'google'
+        ? Boolean(account.tokens?.refresh_token || account.hasRefreshToken)
+        : Boolean(account.imapConfig?.password || account.icalUrl),
   };
   if (idx >= 0) {
     nextAccounts[idx] = record;

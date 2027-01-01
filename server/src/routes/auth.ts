@@ -5,12 +5,16 @@ import {
   removeAccount,
   saveOAuthConfig,
   updateAccount,
+  upsertIcalAccount,
+  upsertImapAccount,
 } from '../store';
 import {
   getAuthUrl,
   getOAuthStatus,
   handleCallback,
 } from '../services/googleAuth';
+import { detectImapServer, testImapConnection } from '../services/imapSync';
+import { fetchAndValidateIcal, normalizeIcalUrl } from '../services/icalSync';
 
 const oauthConfigSchema = z.object({
   clientId: z.string().trim().min(5, 'Client ID is required'),
@@ -135,11 +139,81 @@ export function createAuthRouter(): Router {
   return router;
 }
 
+const imapAccountSchema = z.object({
+  email: z.string().trim().email('Valid email address required'),
+  password: z.string().min(4, 'App Password is required'),
+  label: z.string().trim().max(40).optional(),
+  host: z.string().trim().optional(),
+  port: z.number().int().min(1).max(65535).optional(),
+});
+
+const icalAccountSchema = z.object({
+  url: z.string().trim().min(10, 'Valid .ics calendar link is required'),
+  label: z.string().trim().max(40).optional(),
+});
+
 export function createAccountsRouter(): Router {
   const router = Router();
 
   router.get('/', (_req, res) => {
     res.json({ accounts: getAccounts() });
+  });
+
+  router.post('/imap', async (req, res) => {
+    const parsed = imapAccountSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid email connection details.',
+      });
+      return;
+    }
+
+    const { email, password, label, host, port } = parsed.data;
+    const spec = detectImapServer(email, host, port);
+
+    try {
+      await testImapConnection({
+        email,
+        password,
+        host: spec.host,
+        port: spec.port,
+        secure: spec.secure,
+      });
+
+      const account = upsertImapAccount({
+        email,
+        password,
+        host: spec.host,
+        port: spec.port,
+        secure: spec.secure,
+        label,
+      });
+      res.status(201).json({ account });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  router.post('/ical', async (req, res) => {
+    const parsed = icalAccountSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid calendar URL.',
+      });
+      return;
+    }
+
+    try {
+      const normalized = normalizeIcalUrl(parsed.data.url);
+      await fetchAndValidateIcal(normalized);
+      const account = upsertIcalAccount({
+        url: normalized,
+        label: parsed.data.label,
+      });
+      res.status(201).json({ account });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
   });
 
   router.patch('/:id', (req, res) => {

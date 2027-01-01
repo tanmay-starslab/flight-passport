@@ -17,7 +17,10 @@ export interface Airline {
 
 export type FlightSourceType =
   | 'gmail'
+  | 'imap'
   | 'calendar'
+  | 'ical_url'
+  | 'inbound_email'
   | 'maps_timeline'
   | 'pdf'
   | 'eml'
@@ -62,8 +65,11 @@ export interface FlightRecord {
   sources: FlightSource[];
 }
 
+export type AccountProvider = 'google' | 'imap' | 'ical';
+
 export interface ConnectedAccount {
   id: string;
+  provider: AccountProvider;
   email: string;
   name: string;
   picture?: string;
@@ -72,6 +78,9 @@ export interface ConnectedAccount {
   syncGmail: boolean;
   syncCalendar: boolean;
   hasRefreshToken: boolean;
+  imapHost?: string;
+  imapPort?: number;
+  calendarUrlPreview?: string;
   connectedAt: string;
   lastSyncedAt?: string;
   lastFlightCount?: number;
@@ -204,7 +213,7 @@ export interface PassportStats {
 
 export interface VideoConfig {
   aspectRatio: '9:16' | '16:9';
-  theme: 'midnight' | 'blacklight' | 'paper';
+  theme: 'paper' | 'charcoal' | 'atlas';
   title: string;
   subtitle: string;
   yearFilter: number | 'all';
