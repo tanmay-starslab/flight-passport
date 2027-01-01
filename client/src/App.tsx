@@ -32,7 +32,7 @@ import type {
 type NavTab = 'map' | 'passport' | 'video' | 'accounts';
 
 const DEFAULT_SETTINGS: AppSettings = {
-  passengerNames: ['Tanmay Singh'],
+  passengerNames: ['Alex Rivera'],
   filterByPassenger: true,
   startDate: '2022-05-01',
   homeAirport: 'DEL',
@@ -269,7 +269,7 @@ export default function App() {
             <span>
               Showing sample flights for{' '}
               <strong className="font-medium text-[var(--ink)]">
-                {settings.passengerNames[0] || 'Tanmay Singh'}
+                {settings.passengerNames[0] || 'Alex Rivera'}
               </strong>{' '}
               (May 2022–2026). Connect an email inbox, calendar link, or upload tickets to load your
               own history.

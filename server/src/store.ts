@@ -54,7 +54,7 @@ export interface OAuthConfig {
 
 function getDefaultSettings(): AppSettings {
   return {
-    passengerNames: [process.env.DEFAULT_PASSENGER_NAME || 'Tanmay Singh'],
+    passengerNames: [process.env.DEFAULT_PASSENGER_NAME || 'Alex Rivera'],
     filterByPassenger: true,
     startDate: process.env.DEFAULT_START_DATE || '2022-05-01',
     homeAirport: 'DEL',
