@@ -1,6 +1,6 @@
 import { geoNaturalEarth1, geoPath } from 'd3-geo';
 import { feature } from 'topojson-client';
-import worldAtlas from 'world-atlas/countries-110m.json';
+import worldAtlas from 'world-atlas/countries-50m.json';
 import { formatDuration, getAirport } from '@shared/airports';
 import type { AppSettings, FlightRecord, PassportStats } from '@shared/types';
 
@@ -14,6 +14,10 @@ export type ShareCardFormatId =
   | 'widescreen';
 
 export type ShareCardTheme = 'paper' | 'charcoal';
+
+export type ShareCardScale = 2 | 3;
+
+export const DEFAULT_SHARE_CARD_SCALE: ShareCardScale = 3;
 
 export interface ShareCardFormatSpec {
   id: ShareCardFormatId;
@@ -30,7 +34,7 @@ export const SHARE_CARD_FORMATS: ShareCardFormatSpec[] = [
     id: 'instagram_post',
     label: 'Instagram Post',
     ratioLabel: '4:5',
-    platformHint: '1080×1350 Feed',
+    platformHint: 'Instagram Feed',
     width: 1080,
     height: 1350,
     filenameSlug: 'post-4x5',
@@ -39,7 +43,7 @@ export const SHARE_CARD_FORMATS: ShareCardFormatSpec[] = [
     id: 'story_status',
     label: 'Story / Status',
     ratioLabel: '9:16',
-    platformHint: '1080×1920 IG & WA',
+    platformHint: 'IG Story & WA Status',
     width: 1080,
     height: 1920,
     filenameSlug: 'story-9x16',
@@ -48,7 +52,7 @@ export const SHARE_CARD_FORMATS: ShareCardFormatSpec[] = [
     id: 'stamps_sheet',
     label: 'Stamps Page',
     ratioLabel: '4:5',
-    platformHint: '1080×1350 Visa Grid',
+    platformHint: 'Visa Stamps Grid',
     width: 1080,
     height: 1350,
     filenameSlug: 'stamps-4x5',
@@ -57,7 +61,7 @@ export const SHARE_CARD_FORMATS: ShareCardFormatSpec[] = [
     id: 'widescreen',
     label: 'Widescreen',
     ratioLabel: '16:9',
-    platformHint: '1920×1080 Spread',
+    platformHint: 'Widescreen Spread',
     width: 1920,
     height: 1080,
     filenameSlug: 'wide-16x9',
@@ -1343,6 +1347,8 @@ export function renderShareCard(canvas: HTMLCanvasElement, input: ShareCardInput
   const span = getDateSpanLabel(confirmed, input.yearFilter);
 
   ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.scale(canvas.width / spec.width, canvas.height / spec.height);
 
@@ -1365,14 +1371,17 @@ export function renderShareCard(canvas: HTMLCanvasElement, input: ShareCardInput
   ctx.restore();
 }
 
-export async function renderShareCardToBlob(input: ShareCardInput): Promise<Blob> {
+export async function renderShareCardToBlob(
+  input: ShareCardInput,
+  scale: ShareCardScale = DEFAULT_SHARE_CARD_SCALE
+): Promise<Blob> {
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     await document.fonts.ready;
   }
   const spec = SHARE_CARD_FORMATS.find((f) => f.id === input.format) ?? SHARE_CARD_FORMATS[0];
   const canvas = document.createElement('canvas');
-  canvas.width = spec.width;
-  canvas.height = spec.height;
+  canvas.width = spec.width * scale;
+  canvas.height = spec.height * scale;
   renderShareCard(canvas, input);
 
   return new Promise<Blob>((resolve, reject) => {
