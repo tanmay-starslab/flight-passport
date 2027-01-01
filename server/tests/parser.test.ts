@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computePassportStats } from '../../shared/stats';
+import {
+  buildPlaybackSchedule,
+  computeLegPacingWeight,
+  locateTimeInSchedule,
+} from '../../shared/pacing';
 import { enrichFlight } from '../../shared/airports';
 import { parseFlightDocument } from '../src/parser/flightParser';
 import { deduplicateAndApplyCancellations } from '../src/parser/dedup';
@@ -517,4 +522,42 @@ test('13. Calendar iCal URL normalization converts webcal:// to https://', () =>
     'https://p123-caldav.icloud.com/published/2/abc123'
   );
   assert.throws(() => normalizeIcalUrl('ftp://example.com/cal.ics'));
+});
+
+test('14. Distance-scaled flight pacing weights longer journeys higher with tight bounds', () => {
+  const shortWeight = computeLegPacingWeight(217); // EDI -> BHD
+  const medWeight = computeLegPacingWeight(1705); // DEL -> BLR
+  const longWeight = computeLegPacingWeight(6730); // DEL -> LHR
+  const ultraWeight = computeLegPacingWeight(9535); // ZRH -> LAX
+  const extremeWeight = computeLegPacingWeight(20000);
+
+  assert.ok(shortWeight >= 0.58);
+  assert.ok(shortWeight < medWeight);
+  assert.ok(medWeight < longWeight);
+  assert.ok(longWeight < ultraWeight);
+  assert.ok(extremeWeight <= 1.85);
+
+  const flights = [
+    enrichFlight({ id: 'p1', date: '2026-07-02', origin: 'EDI', destination: 'BHD', status: 'confirmed', confidence: 'high', sources: [{ type: 'manual' }] }),
+    enrichFlight({ id: 'p2', date: '2026-12-29', origin: 'ZRH', destination: 'LAX', status: 'confirmed', confidence: 'high', sources: [{ type: 'manual' }] }),
+  ];
+
+  const schedule = buildPlaybackSchedule(flights, 1.2, 1.5, 3.0);
+  assert.equal(schedule.segments.length, 2);
+  assert.ok(schedule.segments[1].durationSec > schedule.segments[0].durationSec * 2);
+  assert.equal(schedule.segments[0].startSec, 1.5);
+  assert.equal(schedule.segments[1].startSec, schedule.segments[0].endSec);
+
+  assert.equal(locateTimeInSchedule(schedule, 0.5).phase, 'intro');
+  const midShort = locateTimeInSchedule(schedule, 1.5 + schedule.segments[0].durationSec * 0.5);
+  assert.equal(midShort.phase, 'flight');
+  assert.equal(midShort.activeIndex, 0);
+  const midLong = locateTimeInSchedule(schedule, schedule.segments[1].startSec + schedule.segments[1].durationSec * 0.25);
+  assert.equal(midLong.activeIndex, 1);
+  assert.ok(Math.abs(midLong.legProgress - 0.25) < 0.01);
+  assert.equal(locateTimeInSchedule(schedule, schedule.totalDurationSec - 0.5).phase, 'outro');
+
+  const stats = computePassportStats(flights);
+  assert.ok(stats.recommendedPlaybackSeconds > 0);
+  assert.ok(stats.timeline[1].pacingWeight > stats.timeline[0].pacingWeight);
 });

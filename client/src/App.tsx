@@ -68,6 +68,7 @@ const EMPTY_STATS: PassportStats = {
   airlinesRanked: [],
   yearsAvailable: [],
   timeline: [],
+  recommendedPlaybackSeconds: 0,
 };
 
 export default function App() {

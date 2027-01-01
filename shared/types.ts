@@ -151,6 +151,8 @@ export interface CumulativePoint {
   cumulativeTrips: number;
   cumulativeAirports: number;
   cumulativeCountries: number;
+  pacingWeight: number;
+  recommendedDurationSec: number;
 }
 
 export interface RankedAirport {
@@ -209,6 +211,7 @@ export interface PassportStats {
   airlinesRanked: RankedAirline[];
   yearsAvailable: number[];
   timeline: CumulativePoint[];
+  recommendedPlaybackSeconds: number;
 }
 
 export type GlobeMapStyle = 'satellite' | 'voyager' | 'vector' | 'night';

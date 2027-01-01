@@ -27,6 +27,11 @@ import {
   type HudSnapshot,
 } from '../video/globeVideoCompositor';
 import { getAirport } from '@shared/airports';
+import {
+  DEFAULT_BASE_PACE_SECONDS,
+  buildPlaybackSchedule,
+  locateTimeInSchedule,
+} from '@shared/pacing';
 import { computePassportStats } from '@shared/stats';
 import type { AppSettings, FlightRecord, GlobeMapStyle, OAuthStatus, VideoConfig } from '@shared/types';
 
@@ -78,7 +83,7 @@ export function VideoStudioView({
     title: defaultTitle,
     subtitle: 'May 2022 – Present',
     yearFilter: 'all',
-    secondsPerFlight: 1.2,
+    secondsPerFlight: DEFAULT_BASE_PACE_SECONDS,
     unitMode: settings.unitPreference || 'both',
     showLabels: true,
     showAirlines: true,
@@ -103,7 +108,18 @@ export function VideoStudioView({
     [filteredFlights, config.yearFilter]
   );
 
-  const totalDuration = INTRO_SECONDS + filteredFlights.length * config.secondsPerFlight + OUTRO_SECONDS;
+  const schedule = useMemo(
+    () =>
+      buildPlaybackSchedule(
+        filteredFlights,
+        config.secondsPerFlight,
+        INTRO_SECONDS,
+        OUTRO_SECONDS
+      ),
+    [filteredFlights, config.secondsPerFlight]
+  );
+
+  const totalDuration = schedule.totalDurationSec;
 
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -290,13 +306,22 @@ export function VideoStudioView({
     return () => window.clearTimeout(timer);
   }, [config.aspectRatio]);
 
-  // Compute deterministic snapshot at any timestamp
+  // Compute deterministic distance-scaled snapshot at any timestamp
   const computeSnapshotAt = useCallback(
     (tSec: number, targetCfg: VideoConfig): { snap: HudSnapshot; activeIdx: number; legProgress: number } => {
-      const clampedT = clamp(tSec, 0, totalDuration);
-      const flightWindow = filteredFlights.length * targetCfg.secondsPerFlight;
-      const isIntro = clampedT < INTRO_SECONDS;
-      const isOutro = clampedT >= INTRO_SECONDS + flightWindow;
+      const targetSchedule =
+        targetCfg.secondsPerFlight === config.secondsPerFlight
+          ? schedule
+          : buildPlaybackSchedule(
+              filteredFlights,
+              targetCfg.secondsPerFlight,
+              INTRO_SECONDS,
+              OUTRO_SECONDS
+            );
+      const clampedT = clamp(tSec, 0, targetSchedule.totalDurationSec);
+      const pos = locateTimeInSchedule(targetSchedule, clampedT);
+      const isIntro = pos.phase === 'intro';
+      const isOutro = pos.phase === 'outro';
 
       let activeIdx = -1;
       let legProgress = 0;
@@ -311,7 +336,13 @@ export function VideoStudioView({
       let outroFade = 0;
 
       if (isOutro) {
-        outroFade = easeOutCubic(clamp((clampedT - (INTRO_SECONDS + flightWindow)) / 0.7, 0, 1));
+        outroFade = easeOutCubic(
+          clamp(
+            (clampedT - (targetSchedule.introSeconds + targetSchedule.flightWindowSec)) / 0.7,
+            0,
+            1
+          )
+        );
         km = stats.totalKm;
         miles = stats.totalMiles;
         durationMinutes = stats.totalDurationMinutes;
@@ -319,14 +350,9 @@ export function VideoStudioView({
         trips = stats.totalTrips;
         airports = stats.uniqueAirports;
         countries = stats.uniqueCountries;
-      } else if (!isIntro && filteredFlights.length > 0) {
-        const fe = clampedT - INTRO_SECONDS;
-        activeIdx = clamp(Math.floor(fe / targetCfg.secondsPerFlight), 0, filteredFlights.length - 1);
-        legProgress = clamp(
-          (fe - activeIdx * targetCfg.secondsPerFlight) / targetCfg.secondsPerFlight,
-          0,
-          1
-        );
+      } else if (!isIntro && filteredFlights.length > 0 && pos.activeIndex >= 0) {
+        activeIdx = pos.activeIndex;
+        legProgress = pos.legProgress;
         activeFlight = filteredFlights[activeIdx];
         const prev = activeIdx > 0 ? stats.timeline[activeIdx - 1] : undefined;
         const curr = stats.timeline[activeIdx];
@@ -347,7 +373,7 @@ export function VideoStudioView({
       return {
         snap: {
           elapsedSec: clampedT,
-          totalDurSec: totalDuration,
+          totalDurSec: targetSchedule.totalDurationSec,
           isIntro,
           isOutro,
           activeFlight,
@@ -364,7 +390,7 @@ export function VideoStudioView({
         legProgress,
       };
     },
-    [filteredFlights, stats, totalDuration]
+    [config.secondsPerFlight, filteredFlights, schedule, stats]
   );
 
   // Sync MapLibre 3D globe + HUD overlay for a given timestamp
@@ -554,7 +580,13 @@ export function VideoStudioView({
     const compCtx = compCanvas.getContext('2d');
     if (!compCtx) throw new Error('Could not create video compositor canvas.');
 
-    const dur = INTRO_SECONDS + filteredFlights.length * targetCfg.secondsPerFlight + OUTRO_SECONDS;
+    const exportSchedule = buildPlaybackSchedule(
+      filteredFlights,
+      targetCfg.secondsPerFlight,
+      INTRO_SECONDS,
+      OUTRO_SECONDS
+    );
+    const dur = exportSchedule.totalDurationSec;
     const mimeCandidates = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
     const mimeType =
       typeof MediaRecorder !== 'undefined'
@@ -892,9 +924,9 @@ export function VideoStudioView({
             </div>
 
             <div>
-              <div className="mb-2 flex justify-between text-[13px]">
+              <div className="mb-1.5 flex justify-between text-[13px]">
                 <label className="font-medium text-[var(--ink-secondary)]">
-                  Seconds per flight
+                  Base pace (scaled by distance)
                 </label>
                 <span className="font-mono-data text-[var(--ink)]">
                   {config.secondsPerFlight.toFixed(1)}s
@@ -911,6 +943,12 @@ export function VideoStudioView({
                 }
                 className="atlas-slider w-full"
               />
+              {filteredFlights.length > 0 && (
+                <div className="mt-1 font-mono-data text-[11px] text-[var(--ink-muted)]">
+                  Leg range: {schedule.minLegSec.toFixed(1)}s (short) –{' '}
+                  {schedule.maxLegSec.toFixed(1)}s (long-haul)
+                </div>
+              )}
             </div>
 
             <div>

@@ -13,6 +13,7 @@ import {
   Plus,
 } from '@phosphor-icons/react';
 import { formatDuration, getAirline, getAirport } from '@shared/airports';
+import { buildPlaybackSchedule, locateTimeInSchedule } from '@shared/pacing';
 import { computePassportStats } from '@shared/stats';
 import type { Airport, FlightRecord, GlobeMapStyle } from '@shared/types';
 import {
@@ -65,13 +66,24 @@ export function MapTimelineView({
     [confirmedFlights, yearFilter]
   );
 
+  const schedule = useMemo(
+    () => buildPlaybackSchedule(confirmedFlights, 1.8, 0, 0),
+    [confirmedFlights]
+  );
+
   const [mapStyle, setMapStyle] = useState<GlobeMapStyle>(darkMode ? 'satellite' : 'satellite');
   const [globeMode, setGlobeMode] = useState<boolean>(true);
   const [followPlane, setFollowPlane] = useState<boolean>(true);
-  const [cursor, setCursor] = useState<number>(confirmedFlights.length);
+  const [elapsedSec, setElapsedSec] = useState<number>(schedule.flightWindowSec);
   const [playing, setPlaying] = useState<boolean>(false);
   const [speed, setSpeed] = useState<number>(1);
   const [styleReadyVersion, setStyleReadyVersion] = useState<number>(0);
+
+  const pos = useMemo(
+    () => locateTimeInSchedule(schedule, elapsedSec),
+    [schedule, elapsedSec]
+  );
+  const isAtEnd = elapsedSec >= schedule.flightWindowSec - 0.01 && confirmedFlights.length > 0;
 
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -332,11 +344,11 @@ export function MapTimelineView({
     }
   }, [globeMode, mapStyle]);
 
-  // Reset cursor when year filter or flight count changes
+  // Reset elapsedSec to full resting overview when year filter or flight count changes
   useEffect(() => {
-    setCursor(confirmedFlights.length);
+    setElapsedSec(schedule.flightWindowSec);
     setPlaying(false);
-  }, [confirmedFlights.length, yearFilter]);
+  }, [schedule.flightWindowSec, yearFilter]);
 
   // Fit globe to overview showing all routes
   const fitAllRoutes = useCallback(() => {
@@ -351,7 +363,7 @@ export function MapTimelineView({
     });
   }, []);
 
-  // Playback loop — smooth continuous fly-along animation
+  // Playback loop — smooth distance-scaled fly-along animation
   useEffect(() => {
     if (!playing) return;
     let last = performance.now();
@@ -360,11 +372,11 @@ export function MapTimelineView({
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      setCursor((prev) => {
-        const next = prev + dt * 0.55 * speed;
-        if (next >= confirmedFlights.length) {
+      setElapsedSec((prev) => {
+        const next = prev + dt * speed;
+        if (next >= schedule.flightWindowSec) {
           setPlaying(false);
-          return confirmedFlights.length;
+          return schedule.flightWindowSec;
         }
         return next;
       });
@@ -373,13 +385,15 @@ export function MapTimelineView({
 
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
-  }, [playing, speed, confirmedFlights.length]);
+  }, [playing, speed, schedule.flightWindowSec]);
 
-  const activeLegIndex = Math.min(
-    confirmedFlights.length - 1,
-    Math.max(0, Math.floor(cursor === confirmedFlights.length ? cursor - 1 : cursor))
-  );
-  const activeFlight = confirmedFlights.length > 0 ? confirmedFlights[activeLegIndex] : undefined;
+  const activeLegIndex =
+    confirmedFlights.length === 0
+      ? -1
+      : isAtEnd
+      ? confirmedFlights.length - 1
+      : Math.max(0, pos.activeIndex);
+  const activeFlight = activeLegIndex >= 0 ? confirmedFlights[activeLegIndex] : undefined;
 
   // Update GeoJSON sources & fly-along camera every frame (no isStyleLoaded() blocker on style switch!)
   useEffect(() => {
@@ -404,10 +418,9 @@ export function MapTimelineView({
       else visits.set(code, { airport: ap, visits: 1, firstDate: date });
     };
 
-    const completeCount =
-      cursor >= confirmedFlights.length
-        ? confirmedFlights.length
-        : Math.min(confirmedFlights.length, Math.floor(cursor));
+    const completeCount = isAtEnd
+      ? confirmedFlights.length
+      : Math.min(confirmedFlights.length, pos.completedCount);
 
     const completedFeatures: GeoJSON.Feature[] = [];
     for (let i = 0; i < completeCount; i++) {
@@ -428,10 +441,10 @@ export function MapTimelineView({
     }
     completedSrc.setData({ type: 'FeatureCollection', features: completedFeatures });
 
-    const inFlight = cursor > 0 && cursor < confirmedFlights.length;
+    const inFlight = elapsedSec > 0 && !isAtEnd && pos.activeIndex >= 0;
     if (inFlight) {
-      const idx = Math.floor(cursor);
-      const frac = Math.max(0.005, Math.min(0.999, cursor - idx));
+      const idx = pos.activeIndex;
+      const frac = Math.max(0.005, Math.min(0.999, pos.legProgress));
       const f = confirmedFlights[idx];
       const a = getAirport(f.origin);
       const b = getAirport(f.destination);
@@ -535,13 +548,13 @@ export function MapTimelineView({
       });
     }
     airportsSrc.setData({ type: 'FeatureCollection', features: airportFeatures });
-  }, [confirmedFlights, cursor, activeFlight, playing, styleReadyVersion]);
+  }, [confirmedFlights, elapsedSec, isAtEnd, pos, activeFlight, playing, styleReadyVersion]);
 
   const displayStats = useMemo(() => {
-    if (confirmedFlights.length === 0 || cursor <= 0) {
+    if (confirmedFlights.length === 0 || elapsedSec <= 0) {
       return { km: 0, miles: 0, dur: 0, flights: 0, trips: 0, airports: 0, countries: 0 };
     }
-    if (cursor >= confirmedFlights.length) {
+    if (isAtEnd) {
       return {
         km: stats.totalKm,
         miles: stats.totalMiles,
@@ -552,8 +565,8 @@ export function MapTimelineView({
         countries: stats.uniqueCountries,
       };
     }
-    const i = Math.floor(cursor);
-    const frac = cursor - i;
+    const i = pos.activeIndex;
+    const frac = pos.legProgress;
     const prev = i > 0 ? stats.timeline[i - 1] : undefined;
     const curr = stats.timeline[i];
     if (!curr) return { km: 0, miles: 0, dur: 0, flights: 0, trips: 0, airports: 0, countries: 0 };
@@ -571,16 +584,17 @@ export function MapTimelineView({
       airports: curr.cumulativeAirports,
       countries: curr.cumulativeCountries,
     };
-  }, [confirmedFlights.length, cursor, stats]);
+  }, [confirmedFlights.length, elapsedSec, isAtEnd, pos, stats]);
 
   function stepFlight(delta: number) {
     if (confirmedFlights.length === 0) return;
     setPlaying(false);
     setFollowPlane(true);
-    const currentIdx = Math.floor(cursor === confirmedFlights.length ? cursor - 1 : cursor);
+    const currentIdx = isAtEnd ? confirmedFlights.length - 1 : Math.max(0, pos.activeIndex);
     const nextIdx = Math.max(0, Math.min(confirmedFlights.length - 1, currentIdx + delta));
-    const targetCursor = nextIdx + 0.55;
-    setCursor(targetCursor);
+    const seg = schedule.segments[nextIdx];
+    if (!seg) return;
+    setElapsedSec(seg.startSec + seg.durationSec * 0.55);
 
     const f = confirmedFlights[nextIdx];
     const a = getAirport(f.origin);
@@ -608,7 +622,7 @@ export function MapTimelineView({
     if (confirmedFlights.length === 0) return;
     if (!playing) {
       setFollowPlane(true);
-      if (cursor >= confirmedFlights.length - 0.05) {
+      if (isAtEnd) {
         const first = confirmedFlights[0];
         const a = getAirport(first.origin);
         const b = getAirport(first.destination);
@@ -627,7 +641,7 @@ export function MapTimelineView({
             duration: 900,
           });
         }
-        setCursor(0.02);
+        setElapsedSec(0.03);
       }
       setPlaying(true);
     } else {
@@ -834,7 +848,7 @@ export function MapTimelineView({
             <button
               type="button"
               onClick={() => {
-                setCursor(confirmedFlights.length > 0 ? 0.02 : 0);
+                setElapsedSec(confirmedFlights.length > 0 ? 0.03 : 0);
                 setFollowPlane(true);
                 setPlaying(true);
               }}
@@ -869,12 +883,12 @@ export function MapTimelineView({
           <input
             type="range"
             min={0}
-            max={Math.max(1, confirmedFlights.length)}
-            step={0.02}
-            value={Math.min(cursor, Math.max(1, confirmedFlights.length))}
+            max={Math.max(1, schedule.flightWindowSec)}
+            step={0.05}
+            value={Math.min(elapsedSec, Math.max(1, schedule.flightWindowSec))}
             onChange={(e) => {
               setPlaying(false);
-              setCursor(Number(e.target.value));
+              setElapsedSec(Number(e.target.value));
             }}
             className="atlas-slider min-w-0 flex-1"
             aria-label="Flight timeline scrubber"

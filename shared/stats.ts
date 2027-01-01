@@ -1,4 +1,9 @@
 import { getAirline, getAirport } from './airports';
+import {
+  DEFAULT_BASE_PACE_SECONDS,
+  computeLegDurationSeconds,
+  computeLegPacingWeight,
+} from './pacing';
 import type {
   CumulativePoint,
   FlightRecord,
@@ -162,6 +167,7 @@ export function computePassportStats(
   const seenCountries = new Set<string>();
   const seenTrips = new Set<number>();
   const timeline: CumulativePoint[] = [];
+  let recommendedPlaybackSeconds = 0;
 
   for (let i = 0; i < filtered.length; i++) {
     const flight = filtered[i];
@@ -320,6 +326,13 @@ export function computePassportStats(
       seenTrips.add(tripNum);
     }
 
+    const pacingWeight = computeLegPacingWeight(flight.distanceKm);
+    const recommendedDurationSec = computeLegDurationSeconds(
+      flight.distanceKm,
+      DEFAULT_BASE_PACE_SECONDS
+    );
+    recommendedPlaybackSeconds += recommendedDurationSec;
+
     timeline.push({
       flightIndex: i,
       flight,
@@ -331,6 +344,8 @@ export function computePassportStats(
       cumulativeTrips: seenTrips.size,
       cumulativeAirports: seenAirports.size,
       cumulativeCountries: seenCountries.size,
+      pacingWeight,
+      recommendedDurationSec,
     });
   }
 
@@ -396,5 +411,6 @@ export function computePassportStats(
     airlinesRanked,
     yearsAvailable,
     timeline,
+    recommendedPlaybackSeconds: Number(recommendedPlaybackSeconds.toFixed(2)),
   };
 }
