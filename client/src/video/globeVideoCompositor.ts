@@ -322,6 +322,8 @@ export function compositeGlobeVideoFrame(
       sh = srcW / dstAspect;
       sy = (srcH - sh) / 2;
     }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(mapCanvas, sx, sy, sw, sh, 0, 0, targetW, targetH);
     drewMap = true;
   } catch {

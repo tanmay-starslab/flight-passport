@@ -10,31 +10,27 @@ import {
   Pause,
   Play,
   WarningCircle,
+  X,
 } from '@phosphor-icons/react';
-import { transcodeVideoToMp4 } from '../api';
+import { GLOBE_STYLE_OPTIONS, getMapStyleSpec } from '../globe/globeStyles';
+import { drawVideoHudOverlay } from '../video/globeVideoCompositor';
 import {
-  GLOBE_STYLE_OPTIONS,
-  buildGeodesicGeometry,
-  buildPartialGeodesic,
-  computeLegCamera,
-  createAirplaneIconData,
-  getMapStyleSpec,
-  getRouteColors,
-  lerpLon,
-} from '../globe/globeStyles';
-import {
-  compositeGlobeVideoFrame,
-  drawVideoHudOverlay,
-  type HudSnapshot,
-} from '../video/globeVideoCompositor';
-import { getAirport } from '@shared/airports';
-import {
-  DEFAULT_BASE_PACE_SECONDS,
-  buildPlaybackSchedule,
-  locateTimeInSchedule,
-} from '@shared/pacing';
+  applyVideoFrameToMap,
+  attachVideoGlobeLayers,
+  captureHdGlobeStillPng,
+  computeVideoSnapshotAt,
+  exportHdGlobeVideo,
+  type CameraState,
+} from '../video/hdGlobeExporter';
+import { DEFAULT_BASE_PACE_SECONDS, buildPlaybackSchedule } from '@shared/pacing';
 import { computePassportStats } from '@shared/stats';
-import type { AppSettings, FlightRecord, GlobeMapStyle, OAuthStatus, VideoConfig } from '@shared/types';
+import type {
+  AppSettings,
+  FlightRecord,
+  GlobeMapStyle,
+  OAuthStatus,
+  VideoConfig,
+} from '@shared/types';
 
 const INTRO_SECONDS = 1.6;
 const OUTRO_SECONDS = 3.0;
@@ -45,18 +41,6 @@ interface VideoStudioViewProps {
   allYears: number[];
   oauthStatus: OAuthStatus;
   darkMode: boolean;
-}
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v));
-}
-
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - clamp(t, 0, 1), 3);
-}
-
-function emptyFC(): GeoJSON.FeatureCollection {
-  return { type: 'FeatureCollection', features: [] };
 }
 
 function triggerDownload(blob: Blob, filename: string) {
@@ -88,6 +72,7 @@ export function VideoStudioView({
     unitMode: settings.unitPreference || 'both',
     showLabels: true,
     showAirlines: true,
+    fps: 60,
   });
 
   const filteredFlights = useMemo(
@@ -125,12 +110,14 @@ export function VideoStudioView({
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const hudCanvasRef = useRef<HTMLCanvasElement>(null);
-  const camRef = useRef<{ lon: number; lat: number; zoom: number; pitch: number }>({
+  const camRef = useRef<CameraState>({
     lon: 20,
     lat: 26,
     zoom: 1.5,
     pitch: 12,
   });
+  const lastPreviewMsRef = useRef<number>(0);
+  const abortRef = useRef<AbortController | null>(null);
   const [styleReadyVersion, setStyleReadyVersion] = useState(0);
 
   const [elapsed, setElapsed] = useState<number>(Math.min(4.2, totalDuration * 0.15));
@@ -138,129 +125,13 @@ export function VideoStudioView({
 
   const [exportState, setExportState] = useState<{
     active: boolean;
-    phase: 'idle' | 'rendering' | 'transcoding' | 'done' | 'error';
+    phase: 'idle' | 'warming' | 'encoding' | 'transcoding' | 'finalizing' | 'done' | 'error';
     progress: number;
     label: string;
   }>({ active: false, phase: 'idle', progress: 0, label: '' });
 
   const configRef = useRef(config);
   configRef.current = config;
-
-  const attachLayers = useCallback((map: maplibregl.Map, styleId: GlobeMapStyle) => {
-    const colors = getRouteColors(styleId);
-    try {
-      map.setProjection({ type: 'globe' });
-      map.setSky({
-        'sky-color': colors.skyColor,
-        'horizon-color': colors.horizonColor,
-        'fog-color': colors.fogColor,
-        'atmosphere-blend': colors.atmosphereBlend,
-      });
-    } catch {
-      // guard
-    }
-
-    if (!map.hasImage('plane-icon')) {
-      map.addImage('plane-icon', createAirplaneIconData(colors.activeInner), { pixelRatio: 2 });
-    }
-
-    if (!map.getSource('vs-completed')) {
-      map.addSource('vs-completed', { type: 'geojson', data: emptyFC() });
-      map.addLayer({
-        id: 'vs-completed-layer',
-        type: 'line',
-        source: 'vs-completed',
-        layout: { 'line-cap': 'round' },
-        paint: {
-          'line-color': colors.completed,
-          'line-opacity': colors.completedOpacity,
-          'line-width': 2.2,
-        },
-      });
-    }
-
-    if (!map.getSource('vs-active')) {
-      map.addSource('vs-active', { type: 'geojson', data: emptyFC() });
-      map.addLayer({
-        id: 'vs-active-casing',
-        type: 'line',
-        source: 'vs-active',
-        layout: { 'line-cap': 'round' },
-        paint: {
-          'line-color': colors.activeOuter,
-          'line-width': 6.0,
-          'line-opacity': 0.9,
-        },
-      });
-      map.addLayer({
-        id: 'vs-active-core',
-        type: 'line',
-        source: 'vs-active',
-        layout: { 'line-cap': 'round' },
-        paint: {
-          'line-color': colors.activeInner,
-          'line-width': 3.5,
-        },
-      });
-    }
-
-    if (!map.getSource('vs-airports')) {
-      map.addSource('vs-airports', { type: 'geojson', data: emptyFC() });
-      map.addLayer({
-        id: 'vs-airports-circle',
-        type: 'circle',
-        source: 'vs-airports',
-        paint: {
-          'circle-radius': ['case', ['get', 'isActive'], 6.5, 4],
-          'circle-color': [
-            'case',
-            ['get', 'isActive'],
-            colors.activeAirportFill,
-            colors.airportFill,
-          ],
-          'circle-stroke-color': colors.airportStroke,
-          'circle-stroke-width': 2,
-        },
-      });
-      map.addLayer({
-        id: 'vs-airports-label',
-        type: 'symbol',
-        source: 'vs-airports',
-        layout: {
-          'text-field': ['get', 'iata'],
-          'text-size': 11,
-          'text-offset': [0, -1.2],
-          'text-anchor': 'bottom',
-          'text-optional': true,
-        },
-        paint: {
-          'text-color': colors.labelText,
-          'text-halo-color': colors.labelHalo,
-          'text-halo-width': 1.6,
-        },
-      });
-    }
-
-    if (!map.getSource('vs-plane')) {
-      map.addSource('vs-plane', { type: 'geojson', data: emptyFC() });
-      map.addLayer({
-        id: 'vs-plane-layer',
-        type: 'symbol',
-        source: 'vs-plane',
-        layout: {
-          'icon-image': 'plane-icon',
-          'icon-size': 0.78,
-          'icon-rotate': ['get', 'bearing'],
-          'icon-rotation-alignment': 'map',
-          'icon-pitch-alignment': 'map',
-          'icon-allow-overlap': true,
-          'icon-ignore-placement': true,
-        },
-      });
-    }
-
-    setStyleReadyVersion((v) => v + 1);
-  }, []);
 
   // Init MapLibre 3D Globe inside Video Studio preview frame
   useEffect(() => {
@@ -280,15 +151,17 @@ export function VideoStudioView({
     } as maplibregl.MapOptions);
 
     map.on('style.load', () => {
-      attachLayers(map, configRef.current.theme);
+      attachVideoGlobeLayers(map, configRef.current.theme);
+      setStyleReadyVersion((v) => v + 1);
     });
 
     mapRef.current = map;
     return () => {
+      abortRef.current?.abort();
       map.remove();
       mapRef.current = null;
     };
-  }, [attachLayers]);
+  }, []);
 
   // Swap basemap when theme changes
   const prevThemeRef = useRef<GlobeMapStyle>(config.theme);
@@ -307,207 +180,39 @@ export function VideoStudioView({
     return () => window.clearTimeout(timer);
   }, [config.aspectRatio]);
 
-  // Compute deterministic distance-scaled snapshot at any timestamp
-  const computeSnapshotAt = useCallback(
-    (tSec: number, targetCfg: VideoConfig): { snap: HudSnapshot; activeIdx: number; legProgress: number } => {
-      const targetSchedule =
-        targetCfg.secondsPerFlight === config.secondsPerFlight
-          ? schedule
-          : buildPlaybackSchedule(
-              filteredFlights,
-              targetCfg.secondsPerFlight,
-              INTRO_SECONDS,
-              OUTRO_SECONDS
-            );
-      const clampedT = clamp(tSec, 0, targetSchedule.totalDurationSec);
-      const pos = locateTimeInSchedule(targetSchedule, clampedT);
-      const isIntro = pos.phase === 'intro';
-      const isOutro = pos.phase === 'outro';
+  // Sync live preview globe + crisp DPR HUD overlay
+  const syncPreviewToTime = useCallback(
+    (tSec: number, instantCam: boolean, dtSec: number) => {
+      const { snap, activeIdx, legProgress } = computeVideoSnapshotAt(
+        tSec,
+        filteredFlights,
+        stats,
+        schedule
+      );
 
-      let activeIdx = -1;
-      let legProgress = 0;
-      let activeFlight: FlightRecord | undefined;
-      let km = 0;
-      let miles = 0;
-      let durationMinutes = 0;
-      let flCount = 0;
-      let trips = 0;
-      let airports = 0;
-      let countries = 0;
-      let outroFade = 0;
-
-      if (isOutro) {
-        outroFade = easeOutCubic(
-          clamp(
-            (clampedT - (targetSchedule.introSeconds + targetSchedule.flightWindowSec)) / 0.7,
-            0,
-            1
-          )
-        );
-        km = stats.totalKm;
-        miles = stats.totalMiles;
-        durationMinutes = stats.totalDurationMinutes;
-        flCount = stats.totalFlights;
-        trips = stats.totalTrips;
-        airports = stats.uniqueAirports;
-        countries = stats.uniqueCountries;
-      } else if (!isIntro && filteredFlights.length > 0 && pos.activeIndex >= 0) {
-        activeIdx = pos.activeIndex;
-        legProgress = pos.legProgress;
-        activeFlight = filteredFlights[activeIdx];
-        const prev = activeIdx > 0 ? stats.timeline[activeIdx - 1] : undefined;
-        const curr = stats.timeline[activeIdx];
-        const u = easeOutCubic(legProgress);
-        if (curr) {
-          km = (prev?.cumulativeKm ?? 0) + (curr.cumulativeKm - (prev?.cumulativeKm ?? 0)) * u;
-          miles = (prev?.cumulativeMiles ?? 0) + (curr.cumulativeMiles - (prev?.cumulativeMiles ?? 0)) * u;
-          durationMinutes =
-            (prev?.cumulativeDurationMinutes ?? 0) +
-            (curr.cumulativeDurationMinutes - (prev?.cumulativeDurationMinutes ?? 0)) * u;
-          flCount = curr.cumulativeFlights;
-          trips = curr.cumulativeTrips;
-          airports = curr.cumulativeAirports;
-          countries = curr.cumulativeCountries;
-        }
-      }
-
-      return {
-        snap: {
-          elapsedSec: clampedT,
-          totalDurSec: targetSchedule.totalDurationSec,
-          isIntro,
-          isOutro,
-          activeFlight,
-          km,
-          miles,
-          durationMinutes,
-          flights: flCount,
-          trips,
-          airports,
-          countries,
-          outroFade,
-        },
-        activeIdx,
-        legProgress,
-      };
-    },
-    [config.secondsPerFlight, filteredFlights, schedule, stats]
-  );
-
-  // Sync MapLibre 3D globe + HUD overlay for a given timestamp
-  const syncFrameToTime = useCallback(
-    (tSec: number, targetCfg: VideoConfig, instantCam = false): HudSnapshot => {
-      const { snap, activeIdx, legProgress } = computeSnapshotAt(tSec, targetCfg);
       const map = mapRef.current;
-
       if (map) {
-        const completedSrc = map.getSource('vs-completed') as maplibregl.GeoJSONSource | undefined;
-        const activeSrc = map.getSource('vs-active') as maplibregl.GeoJSONSource | undefined;
-        const airportsSrc = map.getSource('vs-airports') as maplibregl.GeoJSONSource | undefined;
-        const planeSrc = map.getSource('vs-plane') as maplibregl.GeoJSONSource | undefined;
-
-        if (completedSrc && activeSrc && airportsSrc && planeSrc) {
-          const isPortrait = targetCfg.aspectRatio === '9:16';
-          const completedEnd = snap.isIntro ? -1 : snap.isOutro ? filteredFlights.length - 1 : activeIdx - 1;
-          const seen = new Set<string>();
-          const completedFeats: GeoJSON.Feature[] = [];
-
-          for (let i = 0; i <= completedEnd; i++) {
-            const f = filteredFlights[i];
-            const a = f ? getAirport(f.origin) : undefined;
-            const b = f ? getAirport(f.destination) : undefined;
-            if (!a || !b) continue;
-            seen.add(a.iata);
-            seen.add(b.iata);
-            completedFeats.push({
-              type: 'Feature',
-              properties: {},
-              geometry: buildGeodesicGeometry([a.lon, a.lat], [b.lon, b.lat], 52),
-            });
-          }
-          completedSrc.setData({ type: 'FeatureCollection', features: completedFeats });
-
-          if (!snap.isIntro && !snap.isOutro && snap.activeFlight) {
-            const a = getAirport(snap.activeFlight.origin);
-            const b = getAirport(snap.activeFlight.destination);
-            if (a && b) {
-              seen.add(a.iata);
-              seen.add(b.iata);
-              const partial = buildPartialGeodesic([a.lon, a.lat], [b.lon, b.lat], legProgress, 64);
-              activeSrc.setData({
-                type: 'FeatureCollection',
-                features: [{ type: 'Feature', properties: {}, geometry: partial.geometry }],
-              });
-              planeSrc.setData({
-                type: 'FeatureCollection',
-                features: [
-                  {
-                    type: 'Feature',
-                    properties: { bearing: partial.bearingDeg },
-                    geometry: { type: 'Point', coordinates: partial.head },
-                  },
-                ],
-              });
-
-              const target = computeLegCamera(a, b, snap.activeFlight.distanceKm, legProgress, isPortrait);
-              const d = instantCam ? 1 : 0.16;
-              camRef.current = {
-                lon: lerpLon(camRef.current.lon, target.center[0], d),
-                lat: camRef.current.lat + (target.center[1] - camRef.current.lat) * d,
-                zoom: camRef.current.zoom + (target.zoom - camRef.current.zoom) * d,
-                pitch: camRef.current.pitch + (target.pitch - camRef.current.pitch) * d,
-              };
-              map.jumpTo({
-                center: [camRef.current.lon, camRef.current.lat],
-                zoom: camRef.current.zoom,
-                pitch: camRef.current.pitch,
-              });
-            }
-          } else {
-            activeSrc.setData(emptyFC());
-            planeSrc.setData(emptyFC());
-            const targetLon = snap.isOutro ? 15 : 77;
-            const targetLat = snap.isOutro ? 26 : 22;
-            const targetZoom = snap.isOutro ? (isPortrait ? 0.95 : 1.35) : isPortrait ? 1.8 : 2.3;
-            const d = instantCam ? 1 : 0.08;
-            camRef.current = {
-              lon: lerpLon(camRef.current.lon, targetLon, d),
-              lat: camRef.current.lat + (targetLat - camRef.current.lat) * d,
-              zoom: camRef.current.zoom + (targetZoom - camRef.current.zoom) * d,
-              pitch: camRef.current.pitch + (8 - camRef.current.pitch) * d,
-            };
-            map.jumpTo({
-              center: [camRef.current.lon, camRef.current.lat],
-              zoom: camRef.current.zoom,
-              pitch: camRef.current.pitch,
-            });
-          }
-
-          const apFeats: GeoJSON.Feature[] = [];
-          if (targetCfg.showLabels) {
-            for (const code of seen) {
-              const ap = getAirport(code);
-              if (!ap) continue;
-              const isActive = Boolean(
-                snap.activeFlight &&
-                  (ap.iata === snap.activeFlight.origin || ap.iata === snap.activeFlight.destination)
-              );
-              apFeats.push({
-                type: 'Feature',
-                properties: { iata: ap.iata, isActive },
-                geometry: { type: 'Point', coordinates: [ap.lon, ap.lat] },
-              });
-            }
-          }
-          airportsSrc.setData({ type: 'FeatureCollection', features: apFeats });
-        }
+        applyVideoFrameToMap(
+          map,
+          camRef,
+          filteredFlights,
+          snap,
+          activeIdx,
+          legProgress,
+          config.aspectRatio === '9:16',
+          config.showLabels,
+          dtSec,
+          instantCam
+        );
       }
 
-      // Draw crisp HUD overlay onto preview canvas
       const hudCanvas = hudCanvasRef.current;
       if (hudCanvas) {
-        const w = targetCfg.aspectRatio === '9:16' ? 540 : 960;
-        const h = targetCfg.aspectRatio === '9:16' ? 960 : 540;
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const cssW = config.aspectRatio === '9:16' ? 304 : 780;
+        const cssH = config.aspectRatio === '9:16' ? 540 : 439;
+        const w = Math.round(cssW * dpr);
+        const h = Math.round(cssH * dpr);
         if (hudCanvas.width !== w) hudCanvas.width = w;
         if (hudCanvas.height !== h) hudCanvas.height = h;
         const ctx = hudCanvas.getContext('2d');
@@ -518,30 +223,38 @@ export function VideoStudioView({
             w,
             h,
             {
-              aspectRatio: targetCfg.aspectRatio,
-              theme: targetCfg.theme,
-              title: targetCfg.title,
-              subtitle: targetCfg.subtitle,
-              unitMode: targetCfg.unitMode,
-              showAirlines: targetCfg.showAirlines,
+              aspectRatio: config.aspectRatio,
+              theme: config.theme,
+              title: config.title,
+              subtitle: config.subtitle,
+              unitMode: config.unitMode,
+              showAirlines: config.showAirlines,
             },
             stats,
             snap
           );
         }
       }
-
-      return snap;
     },
-    [computeSnapshotAt, filteredFlights, stats]
+    [config, filteredFlights, schedule, stats]
   );
+
+  // Clamp elapsed when switching timeframe filter
+  useEffect(() => {
+    setElapsed((prev) => Math.min(prev, totalDuration));
+  }, [totalDuration]);
 
   // Render preview on state updates
   useEffect(() => {
-    syncFrameToTime(elapsed, config, !playing);
-  }, [elapsed, config, playing, styleReadyVersion, syncFrameToTime]);
+    const now = performance.now();
+    const dtSec = lastPreviewMsRef.current
+      ? Math.max(1 / 240, Math.min(0.1, (now - lastPreviewMsRef.current) / 1000))
+      : 1 / 60;
+    lastPreviewMsRef.current = now;
+    syncPreviewToTime(elapsed, !playing, dtSec);
+  }, [elapsed, playing, styleReadyVersion, syncPreviewToTime]);
 
-  // Playback loop
+  // Playback loop (smooth native rAF)
   useEffect(() => {
     if (!playing || exportState.active) return;
     let last = performance.now();
@@ -563,150 +276,60 @@ export function VideoStudioView({
     return () => window.cancelAnimationFrame(raf);
   }, [playing, totalDuration, exportState.active]);
 
-  // Export real 3D Globe video (compositing WebGL globe + HUD every frame!)
-  async function runExport(targetCfg: VideoConfig, prefix = '') {
-    const map = mapRef.current;
-    if (!map) throw new Error('3D globe is still initializing.');
+  function handleCancelExport() {
+    abortRef.current?.abort();
+  }
 
-    setConfig((prev) => ({ ...prev, aspectRatio: targetCfg.aspectRatio }));
-    await new Promise((r) => window.setTimeout(r, 150));
-    map.resize();
-
-    const width = targetCfg.aspectRatio === '9:16' ? 1080 : 1920;
-    const height = targetCfg.aspectRatio === '9:16' ? 1920 : 1080;
-
-    const compCanvas = document.createElement('canvas');
-    compCanvas.width = width;
-    compCanvas.height = height;
-    const compCtx = compCanvas.getContext('2d');
-    if (!compCtx) throw new Error('Could not create video compositor canvas.');
-
-    const exportSchedule = buildPlaybackSchedule(
-      filteredFlights,
-      targetCfg.secondsPerFlight,
-      INTRO_SECONDS,
-      OUTRO_SECONDS
-    );
-    const dur = exportSchedule.totalDurationSec;
-    const mimeCandidates = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
-    const mimeType =
-      typeof MediaRecorder !== 'undefined'
-        ? mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) ?? 'video/webm'
-        : 'video/webm';
-
-    setExportState({
-      active: true,
-      phase: 'rendering',
-      progress: 0,
-      label: `${prefix}Recording 3D ${targetCfg.aspectRatio} globe...`,
-    });
-
-    const firstSnap = syncFrameToTime(0, targetCfg, true);
-    compositeGlobeVideoFrame(
-      compCtx,
-      map.getCanvas(),
-      width,
-      height,
-      targetCfg,
-      stats,
-      firstSnap
-    );
-
-    const stream = compCanvas.captureStream(30);
-    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 10_000_000 });
-    const chunks: BlobPart[] = [];
-    recorder.ondataavailable = (ev) => {
-      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
-    };
-
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      let stopped = false;
-      const startMs = performance.now();
-      let raf = 0;
-
-      const finish = () => {
-        if (stopped) return;
-        stopped = true;
-        window.cancelAnimationFrame(raf);
-        stream.getTracks().forEach((t) => t.stop());
-      };
-
-      recorder.onerror = () => {
-        finish();
-        reject(new Error('MediaRecorder failed while recording the 3D globe.'));
-      };
-      recorder.onstop = () => {
-        finish();
-        resolve(new Blob(chunks, { type: mimeType }));
-      };
-
-      recorder.start(250);
-
-      const step = () => {
-        if (stopped) return;
-        const tSec = Math.min(dur, (performance.now() - startMs) / 1000);
-        const snap = syncFrameToTime(tSec, targetCfg, false);
-        compositeGlobeVideoFrame(
-          compCtx,
-          map.getCanvas(),
-          width,
-          height,
-          targetCfg,
-          stats,
-          snap
-        );
-        setExportState((prev) => ({
-          ...prev,
-          progress: dur > 0 ? clamp(tSec / dur, 0, 0.96) : 0.96,
-        }));
-
-        if (tSec >= dur) {
-          if (recorder.state === 'recording') recorder.stop();
-          return;
-        }
-        raf = window.requestAnimationFrame(step);
-      };
-      raf = window.requestAnimationFrame(step);
-    });
-
-    const slug = `${(targetCfg.title || 'flight-passport')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')}-3d-${targetCfg.aspectRatio.replace(':', 'x')}`;
-
-    if (oauthStatus.ffmpegAvailable) {
-      setExportState({
-        active: true,
-        phase: 'transcoding',
-        progress: 0.97,
-        label: `${prefix}Encoding MP4 via FFmpeg...`,
+  async function runHdExport(targetCfg: VideoConfig, prefix = '') {
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const result = await exportHdGlobeVideo({
+        config: targetCfg,
+        filteredFlights,
+        stats,
+        introSeconds: INTRO_SECONDS,
+        outroSeconds: OUTRO_SECONDS,
+        signal: controller.signal,
+        onProgress: (p) => {
+          setExportState({
+            active: true,
+            phase: p.phase,
+            progress: p.progress,
+            label: `${prefix}${p.label}`,
+          });
+        },
       });
-      try {
-        const mp4 = await transcodeVideoToMp4(blob);
-        triggerDownload(mp4, `${slug}.mp4`);
-        return 'mp4';
-      } catch {
-        triggerDownload(blob, `${slug}.webm`);
-        return 'webm-fallback';
-      }
-    }
 
-    triggerDownload(blob, `${slug}.webm`);
-    return 'webm';
+      const slug = `${(targetCfg.title || 'flight-passport')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')}-3d-${targetCfg.aspectRatio.replace(':', 'x')}-${
+        result.fps
+      }fps`;
+      const ext = result.format === 'mp4' ? 'mp4' : 'webm';
+      triggerDownload(result.blob, `${slug}.${ext}`);
+      return result;
+    } finally {
+      abortRef.current = null;
+    }
   }
 
   async function handleExportSingle() {
     if (filteredFlights.length === 0 || exportState.active) return;
     setPlaying(false);
+    const fps = config.fps === 30 ? 30 : 60;
     try {
-      const result = await runExport(config);
+      const res = await runHdExport({ ...config, fps });
       setExportState({
         active: false,
         phase: 'done',
         progress: 1,
         label:
-          result === 'mp4'
-            ? `Saved 3D ${config.aspectRatio} MP4 video.`
-            : `Saved 3D ${config.aspectRatio} WebM video.`,
+          res.format === 'mp4'
+            ? `Saved ${res.width}×${res.height} at ${res.fps} fps MP4 (${
+                res.encoder === 'webcodecs' ? 'WebCodecs H.264' : 'FFmpeg CRF 15'
+              }).`
+            : `Saved ${res.width}×${res.height} at ${res.fps} fps WebM.`,
       });
     } catch (err) {
       setExportState({
@@ -721,14 +344,15 @@ export function VideoStudioView({
   async function handleExportBoth() {
     if (filteredFlights.length === 0 || exportState.active) return;
     setPlaying(false);
+    const fps = config.fps === 30 ? 30 : 60;
     try {
-      await runExport({ ...config, aspectRatio: '9:16' }, '[1/2] ');
-      await runExport({ ...config, aspectRatio: '16:9' }, '[2/2] ');
+      await runHdExport({ ...config, fps, aspectRatio: '9:16' }, '[1/2] ');
+      await runHdExport({ ...config, fps, aspectRatio: '16:9' }, '[2/2] ');
       setExportState({
         active: false,
         phase: 'done',
         progress: 1,
-        label: 'Exported both 9:16 vertical and 16:9 wide 3D globe videos.',
+        label: `Exported both 9:16 and 16:9 Full-HD ${fps} fps 3D globe videos.`,
       });
     } catch (err) {
       setExportState({
@@ -741,46 +365,25 @@ export function VideoStudioView({
   }
 
   async function handleSaveStillFrame() {
-    const map = mapRef.current;
-    if (!map || exportState.active) return;
+    if (exportState.active) return;
     setPlaying(false);
+    setExportState({
+      active: true,
+      phase: 'warming',
+      progress: 0.4,
+      label: `Rendering native ${
+        config.aspectRatio === '9:16' ? '1080×1920' : '1920×1080'
+      } still PNG...`,
+    });
     try {
-      if (typeof document !== 'undefined' && document.fonts?.ready) {
-        await document.fonts.ready;
-      }
-      const width = config.aspectRatio === '9:16' ? 1080 : 1920;
-      const height = config.aspectRatio === '9:16' ? 1920 : 1080;
-      const stillCanvas = document.createElement('canvas');
-      stillCanvas.width = width;
-      stillCanvas.height = height;
-      const ctx = stillCanvas.getContext('2d');
-      if (!ctx) throw new Error('Could not create canvas context.');
-
-      const snap = syncFrameToTime(elapsed, config, true);
-      compositeGlobeVideoFrame(
-        ctx,
-        map.getCanvas(),
-        width,
-        height,
-        {
-          aspectRatio: config.aspectRatio,
-          theme: config.theme,
-          title: config.title,
-          subtitle: config.subtitle,
-          unitMode: config.unitMode,
-          showAirlines: config.showAirlines,
-        },
+      const { blob, width, height } = await captureHdGlobeStillPng(
+        config,
+        filteredFlights,
         stats,
-        snap
+        elapsed,
+        INTRO_SECONDS,
+        OUTRO_SECONDS
       );
-
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        stillCanvas.toBlob((b) => {
-          if (b) resolve(b);
-          else reject(new Error('Could not encode still PNG.'));
-        }, 'image/png');
-      });
-
       const slug = `${(config.title || 'flight-passport')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')}-still-${config.aspectRatio.replace(':', 'x')}`;
@@ -789,7 +392,7 @@ export function VideoStudioView({
         active: false,
         phase: 'done',
         progress: 1,
-        label: `Saved ${width}×${height} 3D globe still PNG.`,
+        label: `Saved native ${width}×${height} 3D globe still PNG.`,
       });
     } catch (err) {
       setExportState({
@@ -801,6 +404,8 @@ export function VideoStudioView({
     }
   }
 
+  const targetFps: 30 | 60 = config.fps === 30 ? 30 : 60;
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
       <div className="mb-6">
@@ -808,7 +413,8 @@ export function VideoStudioView({
           3D Globe Video Studio
         </h1>
         <p className="mt-1 text-[15px] text-[var(--ink-secondary)]">
-          Record real satellite &amp; city 3D globe fly-along videos in 9:16 vertical and 16:9 wide MP4 formats.
+          Frame-by-frame Full HD satellite &amp; atlas 3D globe exports rendered natively at 1080p
+          with zero upscaling or dropped frames.
         </p>
       </div>
 
@@ -822,7 +428,7 @@ export function VideoStudioView({
                 : '16:9 Horizontal 3D Globe (1920×1080)'}
             </span>
             <span className="font-mono-data">
-              30 fps | ~{Math.round(totalDuration)}s | {filteredFlights.length} flights
+              {targetFps} fps | ~{Math.round(totalDuration)}s | {filteredFlights.length} flights
             </span>
           </div>
 
@@ -869,7 +475,7 @@ export function VideoStudioView({
               type="range"
               min={0}
               max={Math.max(1, totalDuration)}
-              step={0.05}
+              step={0.02}
               value={elapsed}
               onChange={(e) => {
                 setPlaying(false);
@@ -938,6 +544,28 @@ export function VideoStudioView({
                     {opt.label}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-2 block text-[13px] font-medium text-[var(--ink-secondary)]">
+                Frame Rate
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfig((c) => ({ ...c, fps: 60 }))}
+                  className={targetFps === 60 ? 'btn-primary !text-[13px]' : 'btn-secondary !text-[13px]'}
+                >
+                  60 fps Smooth
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfig((c) => ({ ...c, fps: 30 }))}
+                  className={targetFps === 30 ? 'btn-primary !text-[13px]' : 'btn-secondary !text-[13px]'}
+                >
+                  30 fps Fast
+                </button>
               </div>
             </div>
 
@@ -1068,8 +696,8 @@ export function VideoStudioView({
             >
               <DownloadSimple size={16} />
               {exportState.active
-                ? exportState.label
-                : `Export 3D ${oauthStatus.ffmpegAvailable ? 'MP4' : 'WebM'} (${config.aspectRatio})`}
+                ? 'Rendering Full HD...'
+                : `Export 3D ${oauthStatus.ffmpegAvailable || typeof VideoEncoder !== 'undefined' ? 'MP4' : 'WebM'} (${config.aspectRatio} | ${targetFps} fps)`}
             </button>
 
             <button
@@ -1092,25 +720,39 @@ export function VideoStudioView({
             </button>
 
             {exportState.active && (
-              <div className="h-1.5 w-full overflow-hidden rounded-sm bg-[var(--surface-2)]">
-                <div
-                  className="h-full bg-[var(--accent)] transition-all duration-150"
-                  style={{ width: `${Math.round(exportState.progress * 100)}%` }}
-                />
+              <div className="space-y-2 rounded-md border border-[var(--border)] bg-[var(--surface-2)] p-3">
+                <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--ink-secondary)]">
+                  <span className="truncate font-mono-data">{exportState.label}</span>
+                  <button
+                    type="button"
+                    onClick={handleCancelExport}
+                    className="shrink-0 rounded border border-[var(--border-strong)] p-1 text-[var(--ink-muted)] hover:text-[var(--accent)]"
+                    aria-label="Cancel export"
+                    title="Cancel export"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-sm bg-[var(--border)]">
+                  <div
+                    className="h-full bg-[var(--accent)] transition-all duration-150"
+                    style={{ width: `${Math.round(exportState.progress * 100)}%` }}
+                  />
+                </div>
               </div>
             )}
 
             {exportState.phase === 'done' && (
               <div className="flex items-center gap-2 rounded-md border border-[var(--ok-ink)]/30 bg-[var(--ok-bg)] px-3 py-2 text-[13px] text-[var(--ok-ink)]">
                 <CheckCircle size={16} weight="fill" />
-                {exportState.label}
+                <span>{exportState.label}</span>
               </div>
             )}
 
             {exportState.phase === 'error' && (
               <div className="flex items-center gap-2 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-2 text-[13px] text-[var(--accent)]">
                 <WarningCircle size={16} weight="fill" />
-                {exportState.label}
+                <span>{exportState.label}</span>
               </div>
             )}
           </div>

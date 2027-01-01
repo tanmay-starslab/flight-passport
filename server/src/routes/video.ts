@@ -59,22 +59,33 @@ export function createVideoRouter(): Router {
 
     res.on('close', cleanup);
 
+    const fpsParam = Number(req.query.fps);
+    const targetFps = fpsParam === 30 ? 30 : 60;
+
     try {
       await new Promise<void>((resolve, reject) => {
         const proc = spawn('ffmpeg', [
           '-y',
           '-i',
           inPath,
+          '-fps_mode',
+          'cfr',
+          '-r',
+          String(targetFps),
           '-c:v',
           'libx264',
+          '-profile:v',
+          'high',
+          '-level',
+          '4.2',
           '-pix_fmt',
           'yuv420p',
+          '-preset',
+          'medium',
+          '-crf',
+          '15',
           '-movflags',
           '+faststart',
-          '-preset',
-          'fast',
-          '-crf',
-          '20',
           '-an',
           outPath,
         ]);

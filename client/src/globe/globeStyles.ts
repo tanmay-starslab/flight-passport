@@ -49,6 +49,10 @@ export function getMapStyleSpec(style: GlobeMapStyle): string | StyleSpecificati
           source: 'esri-streets',
           minzoom: 0,
           maxzoom: 18,
+          paint: {
+            'raster-fade-duration': 0,
+            'raster-resampling': 'linear',
+          },
         },
       ],
     };
@@ -90,6 +94,10 @@ export function getMapStyleSpec(style: GlobeMapStyle): string | StyleSpecificati
           source: 'esri-dark-base',
           minzoom: 0,
           maxzoom: 17,
+          paint: {
+            'raster-fade-duration': 0,
+            'raster-resampling': 'linear',
+          },
         },
         {
           id: 'esri-dark-labels-layer',
@@ -97,6 +105,10 @@ export function getMapStyleSpec(style: GlobeMapStyle): string | StyleSpecificati
           source: 'esri-dark-labels',
           minzoom: 0,
           maxzoom: 17,
+          paint: {
+            'raster-fade-duration': 0,
+            'raster-resampling': 'linear',
+          },
         },
       ],
     };
@@ -113,7 +125,8 @@ export function getMapStyleSpec(style: GlobeMapStyle): string | StyleSpecificati
         tiles: [
           'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         ],
-        tileSize: 256,
+        // 128 causes MapLibre to fetch z+1 satellite tiles (4x true Retina imagery sharpness)
+        tileSize: 128,
         maxzoom: 17,
         attribution: '© Esri, Maxar, Earthstar Geographics',
       },
@@ -138,6 +151,10 @@ export function getMapStyleSpec(style: GlobeMapStyle): string | StyleSpecificati
         source: 'esri-imagery',
         minzoom: 0,
         maxzoom: 18,
+        paint: {
+          'raster-fade-duration': 0,
+          'raster-resampling': 'linear',
+        },
       },
       {
         id: 'esri-labels-layer',
@@ -145,6 +162,10 @@ export function getMapStyleSpec(style: GlobeMapStyle): string | StyleSpecificati
         source: 'esri-labels',
         minzoom: 0,
         maxzoom: 18,
+        paint: {
+          'raster-fade-duration': 0,
+          'raster-resampling': 'linear',
+        },
       },
     ],
   };
@@ -252,7 +273,7 @@ function splitAntimeridian(coords: [number, number][]): [number, number][][] {
 export function buildGeodesicGeometry(
   from: [number, number],
   to: [number, number],
-  steps = 64
+  steps = 96
 ): GeoJSON.LineString | GeoJSON.MultiLineString {
   const interp = geoInterpolate(from, to);
   const coords: [number, number][] = [];
@@ -283,7 +304,7 @@ export function buildPartialGeodesic(
   from: [number, number],
   to: [number, number],
   progress: number,
-  steps = 64
+  steps = 96
 ): {
   geometry: GeoJSON.LineString | GeoJSON.MultiLineString;
   head: [number, number];
@@ -339,20 +360,24 @@ export function computeLegCamera(
   return { center, zoom, pitch };
 }
 
+export const AIRPLANE_ICON_PIXEL_RATIO = 4;
+
 /**
- * Generates a crisp 96x96 commercial jetliner icon pointing North (0°) for MapLibre symbol layers.
+ * Generates a razor-crisp supersampled 256x256 commercial jetliner icon pointing North (0°)
+ * for MapLibre symbol layers (pass { pixelRatio: AIRPLANE_ICON_PIXEL_RATIO } to addImage).
  */
 export function createAirplaneIconData(accentHex = '#F04A2E'): {
   width: number;
   height: number;
   data: Uint8ClampedArray;
 } {
-  const size = 96;
+  const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   ctx.translate(size / 2, size / 2);
+  ctx.scale(size / 96, size / 96);
 
   // Subtle dark contact shadow for crisp readability over clouds/cities/oceans
   ctx.save();

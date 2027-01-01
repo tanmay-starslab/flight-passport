@@ -237,11 +237,11 @@ export async function clearFlights(revertToDemo = false): Promise<{ ok: true }> 
   });
 }
 
-export async function transcodeVideoToMp4(webmBlob: Blob): Promise<Blob> {
+export async function transcodeVideoToMp4(webmBlob: Blob, fps: 30 | 60 = 60): Promise<Blob> {
   const form = new FormData();
   form.append('video', webmBlob, 'flight-passport-recap.webm');
 
-  const res = await fetch(apiUrl('/api/video/transcode'), {
+  const res = await fetch(apiUrl(`/api/video/transcode?fps=${fps}`), {
     method: 'POST',
     body: form,
   });

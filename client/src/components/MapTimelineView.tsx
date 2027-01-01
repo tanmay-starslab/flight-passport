@@ -17,6 +17,7 @@ import { buildPlaybackSchedule, locateTimeInSchedule } from '@shared/pacing';
 import { computePassportStats } from '@shared/stats';
 import type { Airport, FlightRecord, GlobeMapStyle } from '@shared/types';
 import {
+  AIRPLANE_ICON_PIXEL_RATIO,
   GLOBE_STYLE_OPTIONS,
   buildGeodesicGeometry,
   buildPartialGeodesic,
@@ -124,7 +125,7 @@ export function MapTimelineView({
 
     if (!map.hasImage('plane-icon')) {
       const iconData = createAirplaneIconData(colors.activeInner);
-      map.addImage('plane-icon', iconData, { pixelRatio: 2 });
+      map.addImage('plane-icon', iconData, { pixelRatio: AIRPLANE_ICON_PIXEL_RATIO });
     }
 
     if (!map.getSource('completed-routes')) {

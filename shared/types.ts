@@ -226,6 +226,7 @@ export interface VideoConfig {
   unitMode: 'both' | 'km' | 'miles';
   showLabels: boolean;
   showAirlines: boolean;
+  fps?: 30 | 60;
 }
 
 export interface FlightsApiResponse {
