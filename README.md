@@ -16,7 +16,9 @@
 
   <br /><br />
 
+  <a href="#live-demo">Live Demo</a> &nbsp;|&nbsp;
   <a href="#features">Features</a> &nbsp;|&nbsp;
+  <a href="#walkthrough">Walkthrough</a> &nbsp;|&nbsp;
   <a href="#quick-start">Quick Start</a> &nbsp;|&nbsp;
   <a href="#connecting-accounts">Accounts</a> &nbsp;|&nbsp;
   <a href="#export-formats">Exports</a> &nbsp;|&nbsp;
@@ -30,6 +32,34 @@
 > **Local-first & private by default.** Your email App Passwords, OAuth tokens, calendars, and flight logs live strictly inside `/data/` on your own machine (gitignored). Nothing is uploaded to third-party servers.
 
 FlightPassport is an open-source, self-hostable personal **Flight Log & 3D Atlas**, multi-provider email/calendar importer, **Google Maps Timeline** cross-verifier, and **native Full-HD 60 fps video & share-card studio** — inspired by [Flighty Passport](https://flighty.com/passport), [`fly-log`](https://github.com/FedericoTartarini/fly-log), and [`AirTrail`](https://github.com/johanohly/AirTrail).
+
+---
+
+<a id="live-demo"></a>
+## Live 3D Globe Fly-Through
+
+<p align="center">
+  <img src="./docs/assets/demo-globe-flythrough.gif" alt="FlightPassport Live 3D Satellite Globe Fly-Through Demo" width="100%" />
+</p>
+
+<p align="center">
+  <sub>Rendered directly by FlightPassport's built-in <strong>3D Globe Video Studio</strong> using synthetic demo flights (<code>AMS → DXB</code>, Retina satellite imagery, antimeridian-safe geodesic arcs, and distance-scaled camera motion). Full exports run natively at <strong>1080×1920</strong> or <strong>1920×1080</strong> up to <strong>60 fps</strong> in <strong>H.264</strong> or <strong>HEVC (H.265)</strong>.</sub>
+</p>
+
+---
+
+<a id="walkthrough"></a>
+## App Walkthrough
+
+| Interactive 3D Satellite Globe | Editorial Passport &amp; Rubber-Ink Stamps |
+| :---: | :---: |
+| <img src="./docs/assets/screen-3d-globe.jpg" alt="Interactive 3D Satellite Globe View" width="100%" /> | <img src="./docs/assets/screen-passport.jpg" alt="Editorial Passport and Stamps View" width="100%" /> |
+| <sub>Follow-plane fly-along camera, 4 basemaps, golden arcs, and live telemetry.</sub> | <sub>Lifetime/yearly totals, Earth &amp; Moon benchmarks, records, and visa stamps.</sub> |
+
+| 3× Ultra HD Share Card Studio | 60 fps HEVC / H.264 Video Studio |
+| :---: | :---: |
+| <img src="./docs/assets/screen-share-studio.jpg" alt="Export Passport Cards Studio Modal" width="100%" /> | <img src="./docs/assets/screen-video-studio.jpg" alt="3D Globe Video Studio View" width="100%" /> |
+| <sub>4 formats, Paper &amp; Charcoal themes, <code>50m</code> coastlines, <code>PNG / JPG / WebP</code>.</sub> | <sub><code>9:16</code> &amp; <code>16:9</code> exports with live bitrate/size estimates and still PNG capture.</sub> |
 
 ---
 
@@ -254,7 +284,7 @@ flight-passport/
 │       ├── globe/           # MapLibre v6 styles, geodesic arcs, 256×256 jet sprite
 │       ├── passport/        # 3× Ultra HD canvas card renderer (50m coastlines)
 │       └── video/           # WebCodecs H.264 + mp4-muxer deterministic exporter
-└── docs/assets/             # Adaptive light/dark animated README SVGs
+└── docs/assets/             # Live demo GIF, app screenshots, and animated SVGs
 ```
 
 </details>

@@ -12,7 +12,9 @@ import type {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
-const DATA_DIR = path.join(PROJECT_ROOT, 'data');
+const DATA_DIR = process.env.FLIGHT_PASSPORT_DATA_DIR
+  ? path.resolve(process.env.FLIGHT_PASSPORT_DATA_DIR)
+  : path.join(PROJECT_ROOT, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 const OAUTH_PATH = path.join(DATA_DIR, 'oauth.json');
 
